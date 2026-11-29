@@ -116,6 +116,7 @@ class HomeViewModel internal constructor(
 
     private val scrollReadTracker = ScrollReadTracker()
     private val pendingScrollReadIds = mutableSetOf<FeedItemId>()
+    private var pendingScrollReadGeneration = feedStateRepository.localDataGeneration.value
     private val keepUnreadOnScrollFeedSourceIds: StateFlow<Set<String>> =
         feedSourcesRepository.getKeepUnreadOnScrollFeedSourceIds()
             .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
@@ -713,6 +714,11 @@ class HomeViewModel internal constructor(
         if (!settingsRepository.getEffectiveHideReadItems()) {
             feedStateRepository.markAsRead(idsToMark.toHashSet())
         }
+        val generation = feedStateRepository.localDataGeneration.value
+        if (generation != pendingScrollReadGeneration) {
+            pendingScrollReadIds.clear()
+            pendingScrollReadGeneration = generation
+        }
         pendingScrollReadIds.addAll(idsToMark)
         scrollReadDebounceJob?.cancel()
         scrollReadDebounceJob = viewModelScope.launch {
@@ -750,7 +756,12 @@ class HomeViewModel internal constructor(
     }
 
     private fun takePendingScrollReadIds(cancelDebounceJob: Boolean = true): HashSet<FeedItemId> {
-        val ids = pendingScrollReadIds.toHashSet()
+        // IDs queued before a local data wipe belong to articles that no longer exist.
+        val ids = if (pendingScrollReadGeneration == feedStateRepository.localDataGeneration.value) {
+            pendingScrollReadIds.toHashSet()
+        } else {
+            hashSetOf()
+        }
         clearPendingScrollReadIds(cancelDebounceJob)
         return ids
     }

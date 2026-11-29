@@ -57,6 +57,7 @@ class E2eSeedRunner internal constructor(
     private val readerContentFormat: KleadOutput,
 ) {
     suspend fun reset() {
+        feedStateRepository.onLocalDataWiped()
         databaseHelper.deleteAllE2eData()
         feedSyncRepository.deleteAll()
         accountsRepository.clearAllAccounts()
