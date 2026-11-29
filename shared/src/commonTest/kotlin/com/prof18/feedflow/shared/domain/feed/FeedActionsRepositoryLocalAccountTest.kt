@@ -142,7 +142,8 @@ class FeedActionsRepositoryLocalAccountTest : KoinTestBase() {
                 sortOrder = FeedOrder.NEWEST_FIRST,
             ).filter { it.is_read }.map { it.url_hash }.toSet()
 
-            assertEquals(setOf("c"), readIds)
+            // Same date: url_hash ascending in both orders, so "a" is listed above "b".
+            assertEquals(setOf("a"), readIds)
         }
 
     @Test

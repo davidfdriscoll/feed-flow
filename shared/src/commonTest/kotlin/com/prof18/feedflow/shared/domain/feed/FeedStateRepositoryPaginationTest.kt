@@ -131,7 +131,7 @@ class FeedStateRepositoryPaginationTest : KoinTestBase() {
         assertEquals(PAGE_SIZE, feedStateRepository.feedState.value.size)
         feedStateRepository.loadMoreFeeds()
 
-        val expectedIds = datedItems.map { it.id } + undatedItems.map { it.id }.reversed()
+        val expectedIds = datedItems.map { it.id } + undatedItems.map { it.id }
         assertEquals(expectedIds, feedStateRepository.feedState.value.map { it.id })
     }
 

@@ -21,33 +21,42 @@ when showing read articles is off. Auto-hide ("Hide right away") becomes
 effective again when mark-as-read-on-scroll is disabled and showing read
 articles is off; showing read articles always keeps them in the list.
 
-## The cursor is a pair
+## One sort key, one query
 
-`pub_date` is not unique, so it can't identify a row alone. The `ORDER BY` breaks ties
-on `url_hash`, and the cursor has to be that same `(pub_date, url_hash)` pair or paging
-lands mid-way through same-timestamped articles and repeats or skips them.
+Every article list (timeline, category, feed, bookmarks, the widget) comes from `selectFeeds`.
+Its `ordered` CTE builds a single ascending sort key per row:
 
-## Why four branches
+| Part | Value |
+|---|---|
+| `date_key` | `pub_date`, negated for newest first |
+| `url_hash` | tiebreak, so the key is unique |
 
-`pub_date` is nullable, and two things collide: SQLite sorts NULLs **first with ASC,
-last with DESC**, and comparing a NULL date yields NULL rather than false — which
-`WHERE` discards just like false. A plain comparison would therefore drop every undated
-article permanently. Hence one branch per sort order, times whether the cursor itself
-is dated:
+Undated rows get the extreme `date_key` that sorts them where SQLite sorts NULLs (last when newest
+first, first when oldest first), so there are no NULL branches. Because the whole key is ascending,
+"after the cursor" is a single row-value comparison, `(key) > (cursor's key)`.
 
-| Sort | Cursor | Rows after it |
-|---|---|---|
-| DESC | dated | older dated rows, **plus all undated** (they're at the tail) |
-| DESC | undated | only undated rows further along the tiebreak |
-| ASC | dated | only later dated rows (undated already passed at the head) |
-| ASC | undated | remaining undated rows, **plus all dated** |
+Same-date rows break ties on `url_hash` ascending in both orders. The direction carries no meaning
+(it is a hash); it only has to be total and the same everywhere.
+
+## The cursor is the last item's id
+
+`loadMoreFeeds` passes the id of the last loaded row as `:afterItemId`, and the query looks up that
+row's key itself. Kotlin never rebuilds the key, so it can't drift from the `ORDER BY`. If that row
+has been deleted before the next page loads, nothing sorts after a missing key: paging stops at the
+loaded rows until the next reload.
+
+## Positions come from the list
+
+"Mark above/below as read" doesn't have queries of its own. `DatabaseHelper.splitListAt` runs
+`selectFeeds` for the whole list (read rows included, since the target may have been marked read
+while it's still shown) and splits it at the target, so the range always matches the screen.
+`FeedStateRepository` passes the order the loaded pages were fetched in, which can lag a just-changed
+setting. A target that isn't in the list has no position, so nothing is marked.
 
 ## Easy to break
 
-- The first-page gate tests `:lastUrlHash IS NULL`, not `:lastPubDate` — a real cursor
-  can legitimately hold a NULL date, so only the `NOT NULL` hash can mean "no cursor".
 - Invalidate the cursor only *after* a query succeeds: a failed refresh leaves the list
   on screen, so a nulled cursor re-appends page one as duplicates.
 - End of list is "last page shorter than page size", not `size % pageSize` —
   hide-read-items removes rows from the list, so its size proves nothing.
-- The predicate must mirror the `ORDER BY` exactly. Change one, change the other.
+- The cursor comparison must use the same key as the `ORDER BY`. Change one, change the other.
