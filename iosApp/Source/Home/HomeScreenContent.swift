@@ -71,6 +71,7 @@ struct HomeContent: View {
     let openDrawer: () -> Void
     let onFeedOrderChange: (FeedOrder) -> Void
     let onShowReadArticlesTimelineChange: (Bool) -> Void
+    let onGroupByFeedChange: (Bool) -> Void
     let onShowNewArticlesClick: () -> Void
     let articleReveal: ArticleRevealRequest?
     let onArticleRevealed: (ArticleRevealRequest) -> Void
@@ -150,7 +151,8 @@ struct HomeContent: View {
             HomeViewOptionsSheet(
                 state: viewMenuState,
                 onFeedOrderChange: onFeedOrderChange,
-                onShowReadArticlesTimelineChange: onShowReadArticlesTimelineChange
+                onShowReadArticlesTimelineChange: onShowReadArticlesTimelineChange,
+                onGroupByFeedChange: onGroupByFeedChange
             )
             .snackbarPresentationSurface()
         }
@@ -202,6 +204,7 @@ private extension HomeContent {
             isGridLayoutEnabled: isGridLayoutEnabled,
             feedItemDisplaySettings: feedItemDisplaySettings,
             nextFeedPreviewState: nextFeedPreviewState,
+            isGroupedByFeed: viewMenuState.isGroupByFeedEnabled && !(currentFeedFilter is FeedFilter.Source),
             onReloadClick: onRefresh,
             onAddFeedClick: {
                 self.sheetToShow = .noFeedSource

@@ -148,13 +148,15 @@ class HomeViewModel internal constructor(
     val viewMenuState: StateFlow<HomeViewMenuState> = combine(
         feedAppearanceSettingsRepository.feedOrder,
         settingsRepository.showReadArticlesTimelineFlow,
-    ) { order, showRead -> HomeViewMenuState(order, showRead) }
+        feedAppearanceSettingsRepository.groupByFeed,
+    ) { order, showRead, groupByFeed -> HomeViewMenuState(order, showRead, groupByFeed) }
         .stateIn(
             viewModelScope,
             SharingStarted.Eagerly,
             HomeViewMenuState(
                 feedOrder = feedAppearanceSettingsRepository.getFeedOrder(),
                 showReadArticlesTimeline = settingsRepository.getShowReadArticlesTimeline(),
+                isGroupByFeedEnabled = feedAppearanceSettingsRepository.getGroupByFeed(),
             ),
         )
 
@@ -698,6 +700,13 @@ class HomeViewModel internal constructor(
     fun updateFeedOrder(order: com.prof18.feedflow.core.model.FeedOrder) {
         launchAfterFlushingScrollReadState {
             feedAppearanceSettingsRepository.setFeedOrder(order)
+            feedStateRepository.getFeeds()
+        }
+    }
+
+    fun updateGroupByFeed(value: Boolean) {
+        launchAfterFlushingScrollReadState {
+            feedAppearanceSettingsRepository.setGroupByFeed(value)
             feedStateRepository.getFeeds()
         }
     }

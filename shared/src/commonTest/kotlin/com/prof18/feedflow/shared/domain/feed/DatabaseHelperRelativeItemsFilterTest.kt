@@ -69,9 +69,9 @@ class DatabaseHelperRelativeItemsFilterTest : KoinTestBase() {
                 databaseHelper.ensureCloudSyncState(SESSION_ID)
                 val expectedIds = if (above) case.above else case.below
                 val selectedIds = if (above) {
-                    databaseHelper.getUnreadItemIdsAbove(case.target, case.filter, FeedOrder.NEWEST_FIRST)
+                    databaseHelper.getUnreadItemIdsAbove(case.target, case.filter, FeedOrder.NEWEST_FIRST, false)
                 } else {
-                    databaseHelper.getUnreadItemIdsBelow(case.target, case.filter, FeedOrder.NEWEST_FIRST)
+                    databaseHelper.getUnreadItemIdsBelow(case.target, case.filter, FeedOrder.NEWEST_FIRST, false)
                 }
                 val context = "${case.filter}, target=${case.target}, above=$above"
                 assertEquals(expectedIds, selectedIds.toSet(), context)
@@ -129,6 +129,59 @@ class DatabaseHelperRelativeItemsFilterTest : KoinTestBase() {
         assertEquals(setOf("read"), readItemIds())
     }
 
+    @Test
+    fun `mark above and below follow the grouped by feed order`() = runTest(testDispatcher) {
+        for (order in FeedOrder.entries) {
+            for (above in listOf(true, false)) {
+                seedGroupedItems()
+                feedAppearanceSettingsRepository.setFeedOrder(order)
+                feedAppearanceSettingsRepository.setGroupByFeed(true)
+                feedStateRepository.updateFeedFilter(FeedFilter.Timeline)
+                advanceUntilIdle()
+
+                val shown = feedStateRepository.feedState.value.map { it.id }
+                val context = "$order, above=$above, shown=$shown"
+                // Groups in case-insensitive title order, so the dates of neighbouring rows interleave.
+                assertEquals(
+                    listOf(alphaSource.id, betaSource.id, gammaSource.id),
+                    feedStateRepository.feedState.value.map { it.feedSource.id }.distinct(),
+                    context,
+                )
+                val targetIndex = shown.indexOf(GROUPED_TARGET)
+                val expected = if (above) shown.take(targetIndex) else shown.drop(targetIndex + 1)
+
+                if (above) {
+                    feedActionsRepository.markAllAboveAsRead(GROUPED_TARGET)
+                } else {
+                    feedActionsRepository.markAllBelowAsRead(GROUPED_TARGET)
+                }
+                advanceUntilIdle()
+
+                assertEquals(expected.toSet(), readItemIds(), context)
+                val readInState = feedStateRepository.feedState.value.filter { it.isRead }.map { it.id }
+                assertEquals(expected.toSet(), readInState.toSet(), context)
+            }
+        }
+        feedAppearanceSettingsRepository.setGroupByFeed(false)
+    }
+
+    private suspend fun seedGroupedItems() {
+        databaseHelper.deleteAll()
+        listOf(betaSource, gammaSource, alphaSource).forEach { databaseHelper.insertFeedSourceWithCategory(it) }
+        databaseHelper.insertFeedItems(
+            listOf(
+                buildFeedItem("gamma-1", "Gamma 1", 70, gammaSource),
+                buildFeedItem("beta-1", "Beta 1", 60, betaSource),
+                buildFeedItem("alpha-1", "Alpha 1", 50, alphaSource),
+                buildFeedItem(GROUPED_TARGET, "Beta 2", 40, betaSource),
+                buildFeedItem("gamma-2", "Gamma 2", 30, gammaSource),
+                buildFeedItem("beta-3", "Beta 3", 20, betaSource),
+                buildFeedItem("alpha-2", "Alpha 2", 10, alphaSource),
+            ),
+            lastSyncTimestamp = 0,
+        )
+    }
+
     private suspend fun seedItems() {
         databaseHelper.deleteAll()
         listOf(selectedSource, siblingSource, otherSource, uncategorizedSource, hiddenSource).forEach {
@@ -182,6 +235,10 @@ class DatabaseHelperRelativeItemsFilterTest : KoinTestBase() {
         val otherSource = FeedSourceGenerator.feedSource(id = "other", category = otherCategory)
         val uncategorizedSource = FeedSourceGenerator.feedSource(id = "uncategorized")
         val hiddenSource = FeedSourceGenerator.feedSource(id = "hidden", category = otherCategory)
+        const val GROUPED_TARGET = "beta-2"
+        val alphaSource = FeedSourceGenerator.feedSource(id = "z-alpha", title = "alpha")
+        val betaSource = FeedSourceGenerator.feedSource(id = "a-beta", title = "Beta")
+        val gammaSource = FeedSourceGenerator.feedSource(id = "m-gamma", title = "gamma")
     }
 }
 

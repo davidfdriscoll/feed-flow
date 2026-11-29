@@ -18,6 +18,7 @@ struct FeedListSettingsScreenContent: View {
     @Binding var rightSwipeAction: SwipeActionType
     @Binding var isRemoveTitleFromDescriptionEnabled: Bool
     @Binding var feedOrder: FeedOrder
+    @Binding var isGroupByFeedEnabled: Bool
     @Binding var isHideUnreadDotEnabled: Bool
     @Binding var isHideFeedSourceEnabled: Bool
     @Binding var descriptionLineLimit: DescriptionLineLimit
@@ -192,6 +193,10 @@ struct FeedListSettingsScreenContent: View {
                         Text(feedFlowStrings.settingsFeedOrderTitle)
                     }
                     .accessibilityIdentifier(FeedListSettingsAccessibilityIdentifiers.orderPicker)
+
+                    Toggle(isOn: $isGroupByFeedEnabled) {
+                        Text(feedFlowStrings.settingsGroupByFeed)
+                    }
                 } header: {
                     Text(feedFlowStrings.settingsFeedListSectionOrder)
                 }

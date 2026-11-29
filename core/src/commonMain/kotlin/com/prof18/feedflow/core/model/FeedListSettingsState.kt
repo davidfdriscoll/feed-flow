@@ -16,6 +16,7 @@ data class FeedListSettingsState(
     val rightSwipeActionType: SwipeActionType = SwipeActionType.NONE,
     val isRemoveTitleFromDescriptionEnabled: Boolean = false,
     val feedOrder: FeedOrder = FeedOrder.NEWEST_FIRST,
+    val isGroupByFeedEnabled: Boolean = false,
     val isHideUnreadDotEnabled: Boolean = false,
     val isHideFeedSourceEnabled: Boolean = false,
     val descriptionLineLimit: DescriptionLineLimit = DescriptionLineLimit.THREE,

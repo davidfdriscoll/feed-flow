@@ -180,6 +180,7 @@ class E2eSeedRunner internal constructor(
         feedAppearanceSettingsRepository.setSwipeAction(SwipeDirection.LEFT, SwipeActionType.NONE)
         feedAppearanceSettingsRepository.setSwipeAction(SwipeDirection.RIGHT, SwipeActionType.NONE)
         feedAppearanceSettingsRepository.setFeedLayout(FeedLayout.LIST)
+        feedAppearanceSettingsRepository.setGroupByFeed(false)
         feedAppearanceSettingsRepository.setHideUnreadDot(false)
         feedAppearanceSettingsRepository.setHideUnreadCount(false)
         feedAppearanceSettingsRepository.setHideFeedSource(false)

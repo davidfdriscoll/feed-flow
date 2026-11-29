@@ -48,6 +48,9 @@ class FeedAppearanceSettingsRepository(
     private val feedOrderMutableFlow = MutableStateFlow(getFeedOrder())
     val feedOrder: StateFlow<FeedOrder> = feedOrderMutableFlow.asStateFlow()
 
+    private val groupByFeedMutableFlow = MutableStateFlow(getGroupByFeed())
+    val groupByFeed: StateFlow<Boolean> = groupByFeedMutableFlow.asStateFlow()
+
     fun getHideUnreadDot(): Boolean =
         settings.getBoolean(FeedAppearanceSettingsFields.HIDE_UNREAD_DOT.name, false)
 
@@ -174,6 +177,15 @@ class FeedAppearanceSettingsRepository(
         feedOrderMutableFlow.update { order }
     }
 
+    // Groups the timeline by feed (alphabetical), keeping the date order inside each group.
+    fun getGroupByFeed(): Boolean =
+        settings.getBoolean(FeedAppearanceSettingsFields.GROUP_BY_FEED.name, false)
+
+    fun setGroupByFeed(value: Boolean) {
+        settings[FeedAppearanceSettingsFields.GROUP_BY_FEED.name] = value
+        groupByFeedMutableFlow.update { value }
+    }
+
     fun getFeedLayout(): FeedLayout {
         val storedLayout = settings.getString(FeedAppearanceSettingsFields.FEED_LAYOUT.name, FeedLayout.LIST.name)
         if (storedLayout == FeedLayout.GRID.name) {
@@ -221,6 +233,7 @@ private fun FeedLayout.normalizeForFeedListSetting(): FeedLayout =
 
 private enum class FeedAppearanceSettingsFields {
     FEED_ORDER,
+    GROUP_BY_FEED,
     REMOVE_TITLE_FROM_DESCRIPTION,
     HIDE_DESCRIPTION,
     FEED_LIST_FONT_SCALE_FACTOR,

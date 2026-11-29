@@ -188,11 +188,13 @@ class DatabaseHelper(
         pageSize: Long,
         showReadItems: Boolean,
         sortOrder: FeedOrder,
+        groupBySource: Boolean = false,
         afterItemId: String? = null,
     ): List<SelectFeeds> = withContext(backgroundDispatcher) {
         dbRef.feedItemQueries
             .selectFeeds(
                 sortOrder = sortOrder.sqlValue,
+                groupBySource = groupBySource,
                 afterItemId = afterItemId,
                 feedSourceId = feedFilter.getFeedSourceId(),
                 feedSourceCategoryId = feedFilter.getCategoryId(),
@@ -212,6 +214,7 @@ class DatabaseHelper(
         dbRef.feedItemQueries
             .selectFeeds(
                 sortOrder = "DESC", // Default for widget, or make it configurable if needed
+                groupBySource = false,
                 afterItemId = null,
                 feedSourceId = (filter as? WidgetContentFilter.Source)?.feedSourceId,
                 feedSourceCategoryId = (filter as? WidgetContentFilter.Category)?.categoryId,
@@ -683,14 +686,16 @@ class DatabaseHelper(
         targetItemId: String,
         feedFilter: FeedFilter,
         sortOrder: FeedOrder,
-    ): List<String> = splitListAt(targetItemId, feedFilter, sortOrder).first
+        groupBySource: Boolean = false,
+    ): List<String> = splitListAt(targetItemId, feedFilter, sortOrder, groupBySource).first
 
     /** Unread items listed below [targetItemId] in [feedFilter] shown in this order. */
     suspend fun getUnreadItemIdsBelow(
         targetItemId: String,
         feedFilter: FeedFilter,
         sortOrder: FeedOrder,
-    ): List<String> = splitListAt(targetItemId, feedFilter, sortOrder).second
+        groupBySource: Boolean = false,
+    ): List<String> = splitListAt(targetItemId, feedFilter, sortOrder, groupBySource).second
 
     // Reads positions off the same query that builds the list, so they always match the screen.
     // Read rows stay in, because the target may have been marked read while it's still shown.
@@ -699,12 +704,14 @@ class DatabaseHelper(
         targetItemId: String,
         feedFilter: FeedFilter,
         sortOrder: FeedOrder,
+        groupBySource: Boolean,
     ): Pair<List<String>, List<String>> {
         val rows = getFeedItems(
             feedFilter = feedFilter,
             pageSize = Long.MAX_VALUE,
             showReadItems = true,
             sortOrder = sortOrder,
+            groupBySource = groupBySource,
         )
         val index = rows.indexOfFirst { it.url_hash == targetItemId }
         if (index < 0) return emptyList<String>() to emptyList()

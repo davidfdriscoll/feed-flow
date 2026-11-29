@@ -54,7 +54,8 @@ struct HomeScreen: View {
 
     @State private var viewMenuState = HomeViewMenuState(
         feedOrder: .newestFirst,
-        showReadArticlesTimeline: false
+        showReadArticlesTimeline: false,
+        isGroupByFeedEnabled: false
     )
 
     @Binding var toggleListScroll: Bool
@@ -142,6 +143,9 @@ struct HomeScreen: View {
             },
             onShowReadArticlesTimelineChange: { [homeViewModel] value in
                 homeViewModel.updateShowReadArticlesTimeline(value: value)
+            },
+            onGroupByFeedChange: { [homeViewModel] value in
+                homeViewModel.updateGroupByFeed(value: value)
             },
             onShowNewArticlesClick: { [homeViewModel] in
                 homeViewModel.onShowNewArticlesClicked()

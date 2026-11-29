@@ -508,6 +508,7 @@
     <string name="settings_feed_order_title">Sort by date</string>
     <string name="settings_feed_order_newest_first">Newest first</string>
     <string name="settings_feed_order_oldest_first">Oldest first</string>
+    <string name="settings_group_by_feed">Group by feed</string>
     <string name="reader_mode_archive_button">Open in archive.is</string>
     <string name="reader_mode_browser_button_content_description">Open in browser</string>
     <string name="reader_mode_comments_button_content_description">Open comments</string>

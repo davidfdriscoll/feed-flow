@@ -47,6 +47,7 @@ class FeedListSettingsViewModel internal constructor(
         val rightSwipeAction = feedAppearanceSettingsRepository.getSwipeAction(SwipeDirection.RIGHT)
         val isRemoveTitleFromDescriptionEnabled = feedAppearanceSettingsRepository.getRemoveTitleFromDescription()
         val feedOrder = feedAppearanceSettingsRepository.getFeedOrder()
+        val isGroupByFeedEnabled = feedAppearanceSettingsRepository.getGroupByFeed()
         val isHideUnreadDotEnabled = feedAppearanceSettingsRepository.getHideUnreadDot()
         val isHideFeedSourceEnabled = feedAppearanceSettingsRepository.getHideFeedSource()
         val descriptionLineLimit = feedAppearanceSettingsRepository.getDescriptionLineLimit()
@@ -65,6 +66,7 @@ class FeedListSettingsViewModel internal constructor(
                 rightSwipeActionType = rightSwipeAction,
                 isRemoveTitleFromDescriptionEnabled = isRemoveTitleFromDescriptionEnabled,
                 feedOrder = feedOrder,
+                isGroupByFeedEnabled = isGroupByFeedEnabled,
                 isHideUnreadDotEnabled = isHideUnreadDotEnabled,
                 isHideFeedSourceEnabled = isHideFeedSourceEnabled,
                 descriptionLineLimit = descriptionLineLimit,
@@ -171,6 +173,16 @@ class FeedListSettingsViewModel internal constructor(
         feedAppearanceSettingsRepository.setFeedOrder(feedOrder)
         stateMutableFlow.update {
             it.copy(feedOrder = feedOrder)
+        }
+        viewModelScope.launch {
+            feedStateRepository.getFeeds()
+        }
+    }
+
+    fun updateGroupByFeed(value: Boolean) {
+        feedAppearanceSettingsRepository.setGroupByFeed(value)
+        stateMutableFlow.update {
+            it.copy(isGroupByFeedEnabled = value)
         }
         viewModelScope.launch {
             feedStateRepository.getFeeds()

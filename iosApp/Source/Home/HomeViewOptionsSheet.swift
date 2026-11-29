@@ -16,6 +16,7 @@ struct HomeViewOptionsSheet: View {
     let state: HomeViewMenuState
     let onFeedOrderChange: (FeedOrder) -> Void
     let onShowReadArticlesTimelineChange: (Bool) -> Void
+    let onGroupByFeedChange: (Bool) -> Void
 
     var body: some View {
         let orderBinding = Binding(
@@ -25,6 +26,10 @@ struct HomeViewOptionsSheet: View {
         let showReadBinding = Binding(
             get: { state.showReadArticlesTimeline },
             set: { onShowReadArticlesTimelineChange($0) }
+        )
+        let groupByFeedBinding = Binding(
+            get: { state.isGroupByFeedEnabled },
+            set: { onGroupByFeedChange($0) }
         )
 
         NavigationStack {
@@ -37,6 +42,10 @@ struct HomeViewOptionsSheet: View {
                             .tag(FeedOrder.oldestFirst)
                     } label: {
                         Text(feedFlowStrings.settingsFeedOrderTitle)
+                    }
+
+                    Toggle(isOn: groupByFeedBinding) {
+                        Text(feedFlowStrings.settingsGroupByFeed)
                     }
 
                     Toggle(isOn: showReadBinding) {
