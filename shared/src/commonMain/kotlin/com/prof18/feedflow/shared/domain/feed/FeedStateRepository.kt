@@ -67,8 +67,10 @@ internal class FeedStateRepository(
     private val currentFeedFilterMutableState: MutableStateFlow<FeedFilter> = MutableStateFlow(FeedFilter.Timeline)
     val currentFeedFilter: StateFlow<FeedFilter> = currentFeedFilterMutableState.asStateFlow()
 
-    private var lastFetchedPubDate: Long? = null
-    private var lastFetchedUrlHash: String? = null
+    // The order the loaded pages were fetched in, which can lag the setting until the next reload.
+    // Loading more and "mark above/below as read" follow it, so they match what's on screen.
+    private var displayedSortOrder = FeedOrder.NEWEST_FIRST
+    private var lastFetchedItemId: String? = null
     private var hasMorePages: Boolean = true
     private var isLoadingMore: Boolean = false
 
@@ -79,30 +81,23 @@ internal class FeedStateRepository(
     suspend fun reloadFeeds(keepListIfAwayFromTop: Boolean = false): Boolean {
         pendingNewArticlesMutableState.update { 0 }
         return try {
-            val feedOrder = feedAppearanceSettingsRepository.getFeedOrder()
             val feedFilter = currentFeedFilterMutableState.value
+            val sortOrder = feedAppearanceSettingsRepository.getFeedOrder()
 
-            val feeds = executeWithRetry {
-                databaseHelper.getFeedItems(
-                    feedFilter = feedFilter,
-                    pageSize = FEED_DB_PAGE_SIZE,
-                    showReadItems = settingsRepository.getShowReadArticlesTimeline(),
-                    sortOrder = feedOrder,
-                )
-            }
+            val feeds = fetchPage(feedFilter, sortOrder, afterItemId = null)
             if (keepListIfAwayFromTop && isHoldingScrolledList()) {
                 // Scrolled away while the query ran: keep the list and leave the update deferred.
                 refreshPendingNewArticlesCount()
                 return true
             }
-            val newestPageIds = if (feedOrder == FeedOrder.NEWEST_FIRST) {
+            val newestPageIds = if (sortOrder == FeedOrder.NEWEST_FIRST) {
                 feeds.mapTo(hashSetOf()) { it.url_hash }
             } else {
                 getNewestPage(feedFilter).mapTo(hashSetOf()) { it.url_hash }
             }
             hasDeferredFeedUpdate.update { false }
             newestPageIdsAtReload.update { newestPageIds }
-            updateCursor(feeds)
+            updateCursor(feeds, sortOrder)
             val settings = feedAppearanceSettingsRepository.getFeedItemMappingSettings()
 
             if (feeds.isNotEmpty()) {
@@ -186,18 +181,8 @@ internal class FeedStateRepository(
         }
         isLoadingMore = true
         try {
-            val feedOrder = feedAppearanceSettingsRepository.getFeedOrder()
-            val feeds = executeWithRetry {
-                databaseHelper.getFeedItems(
-                    feedFilter = currentFeedFilterMutableState.value,
-                    pageSize = FEED_DB_PAGE_SIZE,
-                    showReadItems = settingsRepository.getShowReadArticlesTimeline(),
-                    sortOrder = feedOrder,
-                    lastPubDate = lastFetchedPubDate,
-                    lastUrlHash = lastFetchedUrlHash,
-                )
-            }
-            updateCursor(feeds)
+            val feeds = fetchPage(currentFeedFilterMutableState.value, displayedSortOrder, lastFetchedItemId)
+            updateCursor(feeds, displayedSortOrder)
             val settings = feedAppearanceSettingsRepository.getFeedItemMappingSettings()
             updateFeedState(incrementListVersion = false) { currentItems ->
                 val newList = feeds.map {
@@ -219,12 +204,37 @@ internal class FeedStateRepository(
     // Only ever called after a successful query: a failed one must leave the cursor pointing at
     // the list the user is still looking at, otherwise the next page restarts from the top and is
     // appended as duplicates. See docs/PAGINATION.md.
-    private fun updateCursor(fetchedRows: List<SelectFeeds>) {
+    private fun updateCursor(fetchedRows: List<SelectFeeds>, sortOrder: FeedOrder) {
         hasMorePages = fetchedRows.size == FEED_DB_PAGE_SIZE.toInt()
-        val lastRow = fetchedRows.lastOrNull()
-        lastFetchedPubDate = lastRow?.pub_date
-        lastFetchedUrlHash = lastRow?.url_hash
+        lastFetchedItemId = fetchedRows.lastOrNull()?.url_hash
+        displayedSortOrder = sortOrder
     }
+
+    private suspend fun fetchPage(
+        feedFilter: FeedFilter,
+        sortOrder: FeedOrder,
+        afterItemId: String?,
+    ): List<SelectFeeds> = executeWithRetry {
+        databaseHelper.getFeedItems(
+            feedFilter = feedFilter,
+            pageSize = FEED_DB_PAGE_SIZE,
+            showReadItems = settingsRepository.getShowReadArticlesTimeline(),
+            sortOrder = sortOrder,
+            afterItemId = afterItemId,
+        )
+    }
+
+    suspend fun getUnreadItemIdsAbove(targetItemId: String): List<String> = databaseHelper.getUnreadItemIdsAbove(
+        targetItemId = targetItemId,
+        feedFilter = currentFeedFilterMutableState.value,
+        sortOrder = displayedSortOrder,
+    )
+
+    suspend fun getUnreadItemIdsBelow(targetItemId: String): List<String> = databaseHelper.getUnreadItemIdsBelow(
+        targetItemId = targetItemId,
+        feedFilter = currentFeedFilterMutableState.value,
+        sortOrder = displayedSortOrder,
+    )
 
     suspend fun updateFeedFilter(feedFilter: FeedFilter) {
         currentFeedFilterMutableState.update {
