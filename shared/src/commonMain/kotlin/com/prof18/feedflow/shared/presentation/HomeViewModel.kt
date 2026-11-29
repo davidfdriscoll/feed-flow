@@ -63,6 +63,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -115,8 +116,9 @@ class HomeViewModel internal constructor(
     val nextFeedPreviewState: StateFlow<NextFeedPreviewState> = nextFeedPreviewMutableState.asStateFlow()
 
     private val scrollReadTracker = ScrollReadTracker()
-    private val pendingScrollReadIds = mutableSetOf<FeedItemId>()
-    private var pendingScrollReadGeneration = feedStateRepository.localDataGeneration.value
+    private val pendingScrollReads = MutableStateFlow(
+        PendingScrollReads(generation = feedStateRepository.localDataGeneration.value),
+    )
     private val keepUnreadOnScrollFeedSourceIds: StateFlow<Set<String>> =
         feedSourcesRepository.getKeepUnreadOnScrollFeedSourceIds()
             .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
@@ -715,11 +717,13 @@ class HomeViewModel internal constructor(
             feedStateRepository.markAsRead(idsToMark.toHashSet())
         }
         val generation = feedStateRepository.localDataGeneration.value
-        if (generation != pendingScrollReadGeneration) {
-            pendingScrollReadIds.clear()
-            pendingScrollReadGeneration = generation
+        pendingScrollReads.update { pending ->
+            if (pending.generation == generation) {
+                pending.copy(ids = pending.ids + idsToMark)
+            } else {
+                PendingScrollReads(generation = generation, ids = idsToMark)
+            }
         }
-        pendingScrollReadIds.addAll(idsToMark)
         scrollReadDebounceJob?.cancel()
         scrollReadDebounceJob = viewModelScope.launch {
             delay(SCROLL_READ_DEBOUNCE)
@@ -756,18 +760,15 @@ class HomeViewModel internal constructor(
     }
 
     private fun takePendingScrollReadIds(cancelDebounceJob: Boolean = true): HashSet<FeedItemId> {
-        // IDs queued before a local data wipe belong to articles that no longer exist.
-        val ids = if (pendingScrollReadGeneration == feedStateRepository.localDataGeneration.value) {
-            pendingScrollReadIds.toHashSet()
-        } else {
-            hashSetOf()
-        }
-        clearPendingScrollReadIds(cancelDebounceJob)
-        return ids
+        val generation = feedStateRepository.localDataGeneration.value
+        val taken = pendingScrollReads.getAndUpdate { PendingScrollReads(generation = generation) }
+        cancelScrollReadDebounce(cancelDebounceJob)
+        // IDs queued before a local data wipe belong to articles that no longer exist. This is
+        // checked when the IDs are taken, so a wipe that lands before the database write is not caught.
+        return if (taken.generation == generation) taken.ids.toHashSet() else hashSetOf()
     }
 
-    private fun clearPendingScrollReadIds(cancelDebounceJob: Boolean = true) {
-        pendingScrollReadIds.clear()
+    private fun cancelScrollReadDebounce(cancelDebounceJob: Boolean) {
         if (cancelDebounceJob) {
             scrollReadDebounceJob?.cancel()
         }
@@ -782,3 +783,8 @@ class HomeViewModel internal constructor(
         val SCROLL_READ_DEBOUNCE = 2.seconds
     }
 }
+
+private data class PendingScrollReads(
+    val generation: Long,
+    val ids: Set<FeedItemId> = emptySet(),
+)
