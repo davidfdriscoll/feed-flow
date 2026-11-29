@@ -3,7 +3,6 @@ package com.prof18.feedflow.shared.domain.feed
 import com.prof18.feedflow.core.model.DataResult
 import com.prof18.feedflow.core.model.FeedFilter
 import com.prof18.feedflow.core.model.FeedItemId
-import com.prof18.feedflow.core.model.FeedOrder
 import com.prof18.feedflow.core.model.FeedSyncError
 import com.prof18.feedflow.core.model.SyncAccounts
 import com.prof18.feedflow.core.model.canOpenWebReaderMode
@@ -13,7 +12,6 @@ import com.prof18.feedflow.database.DatabaseHelper
 import com.prof18.feedflow.db.Search
 import com.prof18.feedflow.feedsync.feedbin.domain.FeedbinRepository
 import com.prof18.feedflow.feedsync.greader.domain.GReaderRepository
-import com.prof18.feedflow.shared.data.FeedAppearanceSettingsRepository
 import com.prof18.feedflow.shared.domain.feeditem.FeedItemContentFileHandler
 import com.prof18.feedflow.shared.domain.feeditem.ReaderContentFetcher
 import com.prof18.feedflow.shared.domain.feedsync.AccountsRepository
@@ -29,7 +27,6 @@ internal class FeedActionsRepository(
     private val gReaderRepository: GReaderRepository,
     private val feedbinRepository: FeedbinRepository,
     private val accountsRepository: AccountsRepository,
-    private val feedAppearanceSettingsRepository: FeedAppearanceSettingsRepository,
     private val feedStateRepository: FeedStateRepository,
     private val readerContentFetcher: ReaderContentFetcher,
     private val feedItemContentFileHandler: FeedItemContentFileHandler,
@@ -150,55 +147,8 @@ internal class FeedActionsRepository(
 
     suspend fun markAllAboveAsRead(targetItemId: String) {
         feedStateRepository.runUserWrite(onDatabaseFailure = Unit) {
-            val currentFilter = feedStateRepository.getCurrentFeedFilter()
-            val feedOrder = feedAppearanceSettingsRepository.getFeedOrder()
-
-            when (accountsRepository.getCurrentSyncAccount()) {
-                SyncAccounts.FRESH_RSS, SyncAccounts.MINIFLUX, SyncAccounts.BAZQUX -> {
-                    val itemIds = when (feedOrder) {
-                        FeedOrder.NEWEST_FIRST -> databaseHelper.getNewerItems(targetItemId, currentFilter)
-                        FeedOrder.OLDEST_FIRST -> databaseHelper.getOlderItems(targetItemId, currentFilter)
-                    }
-                    if (itemIds.isNotEmpty()) {
-                        val feedItemIds = itemIds.map { FeedItemId(it) }
-                        updateReadStatus(feedItemIds, isRead = true)
-                    }
-                }
-
-                SyncAccounts.FEEDBIN -> {
-                    val itemIds = when (feedOrder) {
-                        FeedOrder.NEWEST_FIRST -> databaseHelper.getNewerItems(targetItemId, currentFilter)
-                        FeedOrder.OLDEST_FIRST -> databaseHelper.getOlderItems(targetItemId, currentFilter)
-                    }
-                    if (itemIds.isNotEmpty()) {
-                        val feedItemIds = itemIds.map { FeedItemId(it) }
-                        updateReadStatus(feedItemIds, isRead = true)
-                    }
-                }
-
-                SyncAccounts.LOCAL,
-                SyncAccounts.DROPBOX,
-                SyncAccounts.GOOGLE_DRIVE,
-                SyncAccounts.ICLOUD,
-                -> {
-                    val cloudSessionId = feedSyncRepository.cloudSessionForEdit()
-                    when (feedOrder) {
-                        FeedOrder.NEWEST_FIRST -> databaseHelper.markAllNewerAsRead(
-                            targetItemId,
-                            currentFilter,
-                            cloudSessionId = cloudSessionId,
-                            withCurrentSession = feedSyncRepository.cloudEditGuard(cloudSessionId),
-                        )
-                        FeedOrder.OLDEST_FIRST -> databaseHelper.markAllOlderAsRead(
-                            targetItemId,
-                            currentFilter,
-                            cloudSessionId = cloudSessionId,
-                            withCurrentSession = feedSyncRepository.cloudEditGuard(cloudSessionId),
-                        )
-                    }
-                    feedSyncRepository.localEditCommitted(cloudSessionId)
-                }
-            }
+            val itemIds = feedStateRepository.getUnreadItemIdsAbove(targetItemId)
+            updateReadStatus(itemIds.map { FeedItemId(it) }, isRead = true)
             // Update the in-memory state without reloading everything
             feedStateRepository.markItemsAboveAsRead(targetItemId)
         }
@@ -206,55 +156,8 @@ internal class FeedActionsRepository(
 
     suspend fun markAllBelowAsRead(targetItemId: String) {
         feedStateRepository.runUserWrite(onDatabaseFailure = Unit) {
-            val currentFilter = feedStateRepository.getCurrentFeedFilter()
-            val feedOrder = feedAppearanceSettingsRepository.getFeedOrder()
-
-            when (accountsRepository.getCurrentSyncAccount()) {
-                SyncAccounts.FRESH_RSS, SyncAccounts.MINIFLUX, SyncAccounts.BAZQUX -> {
-                    val itemIds = when (feedOrder) {
-                        FeedOrder.NEWEST_FIRST -> databaseHelper.getOlderItems(targetItemId, currentFilter)
-                        FeedOrder.OLDEST_FIRST -> databaseHelper.getNewerItems(targetItemId, currentFilter)
-                    }
-                    if (itemIds.isNotEmpty()) {
-                        val feedItemIds = itemIds.map { FeedItemId(it) }
-                        updateReadStatus(feedItemIds, isRead = true)
-                    }
-                }
-
-                SyncAccounts.FEEDBIN -> {
-                    val itemIds = when (feedOrder) {
-                        FeedOrder.NEWEST_FIRST -> databaseHelper.getOlderItems(targetItemId, currentFilter)
-                        FeedOrder.OLDEST_FIRST -> databaseHelper.getNewerItems(targetItemId, currentFilter)
-                    }
-                    if (itemIds.isNotEmpty()) {
-                        val feedItemIds = itemIds.map { FeedItemId(it) }
-                        updateReadStatus(feedItemIds, isRead = true)
-                    }
-                }
-
-                SyncAccounts.LOCAL,
-                SyncAccounts.DROPBOX,
-                SyncAccounts.GOOGLE_DRIVE,
-                SyncAccounts.ICLOUD,
-                -> {
-                    val cloudSessionId = feedSyncRepository.cloudSessionForEdit()
-                    when (feedOrder) {
-                        FeedOrder.NEWEST_FIRST -> databaseHelper.markAllOlderAsRead(
-                            targetItemId,
-                            currentFilter,
-                            cloudSessionId = cloudSessionId,
-                            withCurrentSession = feedSyncRepository.cloudEditGuard(cloudSessionId),
-                        )
-                        FeedOrder.OLDEST_FIRST -> databaseHelper.markAllNewerAsRead(
-                            targetItemId,
-                            currentFilter,
-                            cloudSessionId = cloudSessionId,
-                            withCurrentSession = feedSyncRepository.cloudEditGuard(cloudSessionId),
-                        )
-                    }
-                    feedSyncRepository.localEditCommitted(cloudSessionId)
-                }
-            }
+            val itemIds = feedStateRepository.getUnreadItemIdsBelow(targetItemId)
+            updateReadStatus(itemIds.map { FeedItemId(it) }, isRead = true)
             // Update the in-memory state without reloading everything
             feedStateRepository.markItemsBelowAsRead(targetItemId)
         }

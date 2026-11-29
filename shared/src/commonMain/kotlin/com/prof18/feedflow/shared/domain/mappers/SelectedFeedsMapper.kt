@@ -7,10 +7,10 @@ import com.prof18.feedflow.core.model.FeedItem
 import com.prof18.feedflow.core.model.FeedSource
 import com.prof18.feedflow.core.model.FeedSourceCategory
 import com.prof18.feedflow.core.utils.ContentDirectionDetector
-import com.prof18.feedflow.db.SelectFeeds
+import com.prof18.feedflow.db.Feed_list_item
 import com.prof18.feedflow.shared.utils.sanitizeUrl
 
-internal fun SelectFeeds.toFeedItem(
+internal fun Feed_list_item.toFeedItem(
     dateFormatter: DateFormatter,
     settings: FeedItemMappingSettings,
 ): FeedItem {

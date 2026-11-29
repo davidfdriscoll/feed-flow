@@ -45,6 +45,7 @@ import com.prof18.feedflow.db.Cloud_pending_article_flag
 import com.prof18.feedflow.db.Cloud_pending_feed_or_category_change
 import com.prof18.feedflow.db.FeedFlowDB
 import com.prof18.feedflow.db.Feed_item_status
+import com.prof18.feedflow.db.Feed_list_item
 import com.prof18.feedflow.db.Feed_recovery_profile
 import com.prof18.feedflow.db.Feed_recovery_record
 import com.prof18.feedflow.db.Feed_source
@@ -56,7 +57,6 @@ import com.prof18.feedflow.db.Read_status_pending_action
 import com.prof18.feedflow.db.Search
 import com.prof18.feedflow.db.SelectFeedSourceById
 import com.prof18.feedflow.db.SelectFeedUrls
-import com.prof18.feedflow.db.SelectFeeds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -188,40 +188,52 @@ class DatabaseHelper(
         pageSize: Long,
         showReadItems: Boolean,
         sortOrder: FeedOrder,
-        lastPubDate: Long? = null,
-        lastUrlHash: String? = null,
-    ): List<SelectFeeds> = withContext(backgroundDispatcher) {
-        dbRef.feedItemQueries
-            .selectFeeds(
-                sortOrder = sortOrder.sqlValue,
-                feedSourceId = feedFilter.getFeedSourceId(),
-                feedSourceCategoryId = feedFilter.getCategoryId(),
-                isRead = feedFilter.getIsReadFlag(showReadItems),
-                isBookmarked = feedFilter.getBookmarkFlag(),
-                isUncategorized = feedFilter.getIsUncategorized(),
-                isHidden = feedFilter.getIsHiddenFromTimelineFlag(),
-                lastUrlHash = lastUrlHash,
-                lastPubDate = lastPubDate,
+        afterItemId: String? = null,
+    ): List<Feed_list_item> = withContext(backgroundDispatcher) {
+        val queries = dbRef.feedItemQueries
+        val feedSourceId = feedFilter.getFeedSourceId()
+        val categoryId = feedFilter.getCategoryId()
+        val isRead = feedFilter.getIsReadFlag(showReadItems)
+        val isBookmarked = feedFilter.getBookmarkFlag()
+        val isUncategorized = feedFilter.getIsUncategorized()
+        val isHidden = feedFilter.getIsHiddenFromTimelineFlag()
+        when (sortOrder) {
+            FeedOrder.NEWEST_FIRST -> queries.selectFeeds(
+                isRead = isRead,
+                isBookmarked = isBookmarked,
+                feedSourceId = feedSourceId,
+                feedSourceCategoryId = categoryId,
+                isUncategorized = isUncategorized,
+                isHidden = isHidden,
+                afterItemId = afterItemId,
                 pageSize = pageSize,
             )
-            .executeAsList()
+            FeedOrder.OLDEST_FIRST -> queries.selectFeedsOldestFirst(
+                isRead = isRead,
+                isBookmarked = isBookmarked,
+                feedSourceId = feedSourceId,
+                feedSourceCategoryId = categoryId,
+                isUncategorized = isUncategorized,
+                isHidden = isHidden,
+                afterItemId = afterItemId,
+                pageSize = pageSize,
+            )
+        }.executeAsList()
     }
 
     fun getFeedWidgetItems(
         pageSize: Long,
         filter: WidgetContentFilter = WidgetContentFilter.Timeline,
-    ): Flow<List<SelectFeeds>> =
+    ): Flow<List<Feed_list_item>> =
         dbRef.feedItemQueries
             .selectFeeds(
-                sortOrder = "DESC", // Default for widget, or make it configurable if needed
+                afterItemId = null,
                 feedSourceId = (filter as? WidgetContentFilter.Source)?.feedSourceId,
                 feedSourceCategoryId = (filter as? WidgetContentFilter.Category)?.categoryId,
                 isRead = if (filter is WidgetContentFilter.Bookmarks) null else false,
                 isBookmarked = if (filter is WidgetContentFilter.Bookmarks) true else null,
                 isUncategorized = null,
                 isHidden = if (filter is WidgetContentFilter.Timeline) 0 else null,
-                lastUrlHash = null,
-                lastPubDate = null,
                 pageSize = pageSize,
             )
             .asFlow()
@@ -449,8 +461,11 @@ class DatabaseHelper(
         cloudSessionId: String? = null,
         withCurrentSession: (() -> Unit) -> Unit = { it() },
     ) = cloudMutation(withCurrentSession, suspensionGuardReason = "Updating read status") {
-        dbRef.feedItemQueries.updateAllReadStatus(urlHash = feedItemId.map { it.id }, isRead = isRead)
-        recordCloudPendingArticleFlags(cloudSessionId, feedItemId.map { it.id }, CloudArticleFlag.READ, isRead)
+        val ids = feedItemId.map { it.id }
+        ids.chunked(MAX_BOUND_IDS_PER_STATEMENT).forEach { chunk ->
+            dbRef.feedItemQueries.updateAllReadStatus(urlHash = chunk, isRead = isRead)
+        }
+        recordCloudPendingArticleFlags(cloudSessionId, ids, CloudArticleFlag.READ, isRead)
     }
 
     suspend fun ensureCloudSyncState(sessionId: String) {
@@ -678,92 +693,38 @@ class DatabaseHelper(
         recordCloudPendingArticleFlags(cloudSessionId, affectedItemIds, CloudArticleFlag.READ, true)
     }
 
-    suspend fun getNewerItems(targetItemId: String, feedFilter: FeedFilter): List<String> =
-        withContext(backgroundDispatcher) {
-            dbRef.feedItemQueries.selectNewerItems(
-                targetItemId = targetItemId,
-                feedSourceId = feedFilter.getFeedSourceId(),
-                feedSourceCategoryId = feedFilter.getCategoryId(),
-                isUncategorized = feedFilter.getIsUncategorized(),
-                isRead = feedFilter.getIsReadFlag(showReadItems = true),
-                isBookmarked = feedFilter.getBookmarkFlag(),
-                isHidden = feedFilter.getIsHiddenFromTimelineFlag(),
-            ).executeAsList()
-        }
-
-    suspend fun getOlderItems(targetItemId: String, feedFilter: FeedFilter): List<String> =
-        withContext(backgroundDispatcher) {
-            dbRef.feedItemQueries.selectOlderItems(
-                targetItemId = targetItemId,
-                feedSourceId = feedFilter.getFeedSourceId(),
-                feedSourceCategoryId = feedFilter.getCategoryId(),
-                isUncategorized = feedFilter.getIsUncategorized(),
-                isRead = feedFilter.getIsReadFlag(showReadItems = true),
-                isBookmarked = feedFilter.getBookmarkFlag(),
-                isHidden = feedFilter.getIsHiddenFromTimelineFlag(),
-            ).executeAsList()
-        }
-
-    suspend fun markAllNewerAsRead(
+    /** Unread items listed above [targetItemId] in [feedFilter] shown in this order. */
+    suspend fun getUnreadItemIdsAbove(
         targetItemId: String,
         feedFilter: FeedFilter,
-        cloudSessionId: String? = null,
-        withCurrentSession: (() -> Unit) -> Unit = { it() },
-    ) = cloudMutation(withCurrentSession) {
-        val affectedItemIds = if (cloudSessionId == null) {
-            emptyList()
-        } else {
-            dbRef.feedItemQueries.selectNewerItems(
-                targetItemId = targetItemId,
-                feedSourceId = feedFilter.getFeedSourceId(),
-                feedSourceCategoryId = feedFilter.getCategoryId(),
-                isUncategorized = feedFilter.getIsUncategorized(),
-                isRead = feedFilter.getIsReadFlag(showReadItems = true),
-                isBookmarked = feedFilter.getBookmarkFlag(),
-                isHidden = feedFilter.getIsHiddenFromTimelineFlag(),
-            ).executeAsList()
-        }
-        dbRef.feedItemQueries.markAllNewerAsRead(
-            targetItemId = targetItemId,
-            feedSourceId = feedFilter.getFeedSourceId(),
-            feedSourceCategoryId = feedFilter.getCategoryId(),
-            isUncategorized = feedFilter.getIsUncategorized(),
-            isRead = feedFilter.getIsReadFlag(showReadItems = true),
-            isBookmarked = feedFilter.getBookmarkFlag(),
-            isHidden = feedFilter.getIsHiddenFromTimelineFlag(),
-        )
-        recordCloudPendingArticleFlags(cloudSessionId, affectedItemIds, CloudArticleFlag.READ, true)
-    }
+        sortOrder: FeedOrder,
+    ): List<String> = getUnreadItemIdsBeside(targetItemId, feedFilter, newer = sortOrder == FeedOrder.NEWEST_FIRST)
 
-    suspend fun markAllOlderAsRead(
+    /** Unread items listed below [targetItemId] in [feedFilter] shown in this order. */
+    suspend fun getUnreadItemIdsBelow(
         targetItemId: String,
         feedFilter: FeedFilter,
-        cloudSessionId: String? = null,
-        withCurrentSession: (() -> Unit) -> Unit = { it() },
-    ) = cloudMutation(withCurrentSession) {
-        val affectedItemIds = if (cloudSessionId == null) {
-            emptyList()
-        } else {
-            dbRef.feedItemQueries.selectOlderItems(
+        sortOrder: FeedOrder,
+    ): List<String> = getUnreadItemIdsBeside(targetItemId, feedFilter, newer = sortOrder == FeedOrder.OLDEST_FIRST)
+
+    // The Read list holds no unread items, so there is nothing to mark on either side.
+    private suspend fun getUnreadItemIdsBeside(
+        targetItemId: String,
+        feedFilter: FeedFilter,
+        newer: Boolean,
+    ): List<String> = withContext(backgroundDispatcher) {
+        if (feedFilter is FeedFilter.Read) return@withContext emptyList()
+        dbRef.feedItemQueries
+            .selectUnreadIdsBesideItem(
                 targetItemId = targetItemId,
+                isBookmarked = feedFilter.getBookmarkFlag(),
                 feedSourceId = feedFilter.getFeedSourceId(),
                 feedSourceCategoryId = feedFilter.getCategoryId(),
                 isUncategorized = feedFilter.getIsUncategorized(),
-                isRead = feedFilter.getIsReadFlag(showReadItems = true),
-                isBookmarked = feedFilter.getBookmarkFlag(),
                 isHidden = feedFilter.getIsHiddenFromTimelineFlag(),
-            ).executeAsList()
-        }
-        dbRef.feedItemQueries.markAllOlderAsRead(
-            targetItemId = targetItemId,
-            feedSourceId = feedFilter.getFeedSourceId(),
-            feedSourceCategoryId = feedFilter.getCategoryId(),
-            isUncategorized = feedFilter.getIsUncategorized(),
-            isRead = feedFilter.getIsReadFlag(showReadItems = true),
-            isBookmarked = feedFilter.getBookmarkFlag(),
-            isHidden = feedFilter.getIsHiddenFromTimelineFlag(),
-        )
-        recordCloudPendingArticleFlags(cloudSessionId, affectedItemIds, CloudArticleFlag.READ, true)
+                newer = if (newer) 1L else 0L,
+            )
+            .executeAsList()
     }
 
     suspend fun deleteOldFeedItems(timeThreshold: Long, feedFilter: FeedFilter) =
@@ -2431,5 +2392,8 @@ class DatabaseHelper(
         const val APP_DATABASE_NAME_PROD = "FeedFlowDB"
         const val APP_DATABASE_NAME_DEBUG = "FeedFlowDB-debug"
         private val SLOW_TRANSACTION = 5.seconds
+
+        // Under SQLite's 999 bound-variable limit on older Android versions.
+        private const val MAX_BOUND_IDS_PER_STATEMENT = 500
     }
 }

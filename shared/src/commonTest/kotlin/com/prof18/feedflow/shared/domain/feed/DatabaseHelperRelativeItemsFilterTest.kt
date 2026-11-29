@@ -30,33 +30,53 @@ class DatabaseHelperRelativeItemsFilterTest : KoinTestBase() {
 
     @Test
     fun `range selection and updates respect every filter including cloud pending flags`() = runTest(testDispatcher) {
-        val cases = mapOf(
-            FeedFilter.Bookmarks to setOf("target", "bookmarked", "hidden"),
-            FeedFilter.Timeline to setOf("new", "target", "bookmarked", "sibling", "uncategorized", "other", "old"),
-            FeedFilter.Read to emptySet(),
-            FeedFilter.Source(selectedSource) to setOf("new", "target", "bookmarked", "old"),
-            FeedFilter.Category(category) to setOf("new", "target", "bookmarked", "sibling", "old"),
-            FeedFilter.Uncategorized to setOf("uncategorized"),
+        // Newest first: the target, and the unread items listed above and below it in each filter.
+        val cases = listOf(
+            RangeCase(FeedFilter.Bookmarks, "bookmarked", above = setOf("target"), below = setOf("hidden")),
+            RangeCase(
+                FeedFilter.Timeline,
+                "bookmarked",
+                above = setOf("new", "target", "sibling"),
+                below = setOf("uncategorized", "other", "old"),
+            ),
+            // Marked read but still on screen: it keeps its position.
+            RangeCase(
+                FeedFilter.Timeline,
+                "read",
+                above = setOf("new", "target", "sibling", "bookmarked", "uncategorized", "other", "old"),
+                below = emptySet(),
+            ),
+            RangeCase(FeedFilter.Read, "read", above = emptySet(), below = emptySet()),
+            RangeCase(
+                FeedFilter.Source(selectedSource),
+                "target",
+                above = setOf("new"),
+                below = setOf("bookmarked", "old"),
+            ),
+            RangeCase(
+                FeedFilter.Category(category),
+                "sibling",
+                above = setOf("new", "target"),
+                below = setOf("bookmarked", "old"),
+            ),
+            RangeCase(FeedFilter.Uncategorized, "uncategorized", above = emptySet(), below = emptySet()),
+            // Not in the list: its sort key still places it, as the date-based queries on main did.
+            RangeCase(FeedFilter.Bookmarks, "new", above = emptySet(), below = setOf("target", "bookmarked", "hidden")),
         )
-        for ((filter, filterIds) in cases) {
-            for (newer in listOf(true, false)) {
+        for (case in cases) {
+            for (above in listOf(true, false)) {
                 seedItems()
                 databaseHelper.ensureCloudSyncState(SESSION_ID)
-                val target = if (newer) "old" else "new"
-                val expectedIds = filterIds - target
-                val selectedIds = if (newer) {
-                    databaseHelper.getNewerItems(target, filter)
+                val expectedIds = if (above) case.above else case.below
+                val selectedIds = if (above) {
+                    databaseHelper.getUnreadItemIdsAbove(case.target, case.filter, FeedOrder.NEWEST_FIRST)
                 } else {
-                    databaseHelper.getOlderItems(target, filter)
+                    databaseHelper.getUnreadItemIdsBelow(case.target, case.filter, FeedOrder.NEWEST_FIRST)
                 }
-                val context = "$filter, newer=$newer"
+                val context = "${case.filter}, target=${case.target}, above=$above"
                 assertEquals(expectedIds, selectedIds.toSet(), context)
 
-                if (newer) {
-                    databaseHelper.markAllNewerAsRead(target, filter, cloudSessionId = SESSION_ID)
-                } else {
-                    databaseHelper.markAllOlderAsRead(target, filter, cloudSessionId = SESSION_ID)
-                }
+                databaseHelper.updateReadStatus(selectedIds.map { FeedItemId(it) }, true, cloudSessionId = SESSION_ID)
 
                 assertEquals(expectedIds + "read", readItemIds(), context)
                 val pending = databaseHelper.getCloudPendingArticleFlags(SESSION_ID)
@@ -164,3 +184,10 @@ class DatabaseHelperRelativeItemsFilterTest : KoinTestBase() {
         val hiddenSource = FeedSourceGenerator.feedSource(id = "hidden", category = otherCategory)
     }
 }
+
+private data class RangeCase(
+    val filter: FeedFilter,
+    val target: String,
+    val above: Set<String>,
+    val below: Set<String>,
+)

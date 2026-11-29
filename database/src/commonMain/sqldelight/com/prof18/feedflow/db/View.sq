@@ -56,3 +56,40 @@ getFeedSourcesWithUnreadCount:
 SELECT url_hash, feed_source_title, url, feed_source_logo_url, feed_source_website_url, feed_source_position, category_id, category_title, category_position, last_sync_timestamp, fetch_failed, article_open_mode, is_hidden, is_pinned, pinned_position, notifications_enabled, hide_images, unread_count
 FROM feed_source_unread_count
 ORDER BY category_id ASC, feed_source_position ASC, feed_source_title COLLATE NOCASE ASC;
+
+-- One row per article with the feed columns the lists show. See docs/PAGINATION.md.
+CREATE VIEW feed_list_item AS
+SELECT
+    feed_item.url_hash,
+    feed_item.url,
+    feed_item.title,
+    feed_item.subtitle,
+    feed_item.image_url,
+    feed_item.pub_date,
+    feed_item.comments_url,
+    feed_item.is_read,
+    feed_item.is_bookmarked,
+    feed_item.notification_sent,
+    feed_item.audio_url,
+    feed_source.title AS feed_source_title,
+    feed_item.feed_source_id,
+    feed_source.url AS feed_source_url,
+    feed_source.last_sync_timestamp AS feed_source_last_sync_timestamp,
+    feed_source_category.id AS feed_source_category_id,
+    feed_source_category.title AS feed_source_category_title,
+    feed_source.logo_url AS feed_source_logo_url,
+    feed_source_preferences.article_open_mode AS feed_source_article_open_mode,
+    feed_source_preferences.is_hidden AS feed_source_is_hidden,
+    feed_source_preferences.is_pinned AS feed_source_is_pinned,
+    feed_source_preferences.notifications_enabled AS feed_source_notifications_enabled,
+    feed_source_preferences.hide_images AS feed_source_hide_images,
+    feed_source.fetch_failed AS feed_source_fetch_failed,
+    feed_source.category_id,
+    feed_item.is_blocked,
+    -- The order of every article list: the date, undated articles smallest (where SQLite sorts
+    -- NULLs), then url_hash so the key is unique. Must stay identical to idx_feed_item_sort.
+    COALESCE(feed_item.pub_date, -9223372036854775807) AS sort_key
+FROM feed_item
+INNER JOIN feed_source ON feed_item.feed_source_id = feed_source.url_hash
+LEFT JOIN feed_source_category ON feed_source.category_id = feed_source_category.id
+LEFT JOIN feed_source_preferences ON feed_source.url_hash = feed_source_preferences.feed_source_id;

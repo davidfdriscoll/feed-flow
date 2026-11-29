@@ -317,8 +317,8 @@ When creating commits:
 - Every Ktor client that can reach the Darwin engine must install `rejectUnsafeHosts()` after its plugins are configured. Its `HttpSend` interceptor validates every request and redirect hop, preventing malformed percent escapes or bare colons in hosts from terminating iOS.
 
 ### Timeline pagination
-- The feed list pages with a keyset cursor on `(pub_date, url_hash)`, never `LIMIT`/`OFFSET`: the timeline filters on `is_read` while mark-as-read-on-scroll mutates it mid-scroll, so a positional offset skips articles (issue #1319). Read **`docs/PAGINATION.md`** before changing `selectFeeds` in `FeedItem.sq` or the cursor handling in `FeedStateRepository`.
-- The cursor predicate must mirror the query's `ORDER BY` exactly, including SQLite NULL placement for nullable `pub_date`; invalidate the cursor only after a query succeeds.
+- The feed list pages with a keyset cursor (the last loaded item's id), never `LIMIT`/`OFFSET`: the timeline filters on `is_read` while mark-as-read-on-scroll mutates it mid-scroll, so a positional offset skips articles (issue #1319). Read **`docs/PAGINATION.md`** before changing `selectFeeds` in `FeedItem.sq` or the cursor handling in `FeedStateRepository`.
+- Every article list reads the `feed_list_item` view through `selectFeeds` (newest first) or `selectFeedsOldestFirst`, which order on its `sort_key` and `url_hash`; `idx_feed_item_sort` indexes that key, and "mark above/below as read" (`selectUnreadIdsBesideItem`) uses it too. Keep the view's key expression identical to the index's and the two list queries identical apart from direction (a parameterised `ORDER BY` direction can't use the index), and don't add another query that orders articles.
 
 ### Internationalization
 - Translations come from Weblate (project `feedflow`). Weblate tracks `main` through its GitHub App and delivers translations as one pull request it keeps updated and auto-merges with rebase; there is no `localization` branch. Every component is linked to `app-strings`, which owns the repository settings.

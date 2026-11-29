@@ -5,7 +5,7 @@ import com.prof18.feedflow.core.model.ArticleOpenMode
 import com.prof18.feedflow.core.model.DateFormat
 import com.prof18.feedflow.core.model.FeedSourceCategory
 import com.prof18.feedflow.core.model.TimeFormat
-import com.prof18.feedflow.db.SelectFeeds
+import com.prof18.feedflow.db.Feed_list_item
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -166,7 +166,7 @@ class SelectedFeedsMapperTest {
         isNotificationEnabled: Boolean? = false,
         feedSourceHideImages: Boolean? = false,
         audioUrl: String? = null,
-    ): SelectFeeds = SelectFeeds(
+    ): Feed_list_item = Feed_list_item(
         url_hash = "item-1",
         url = "https://example.com/item-1",
         title = title,
@@ -191,6 +191,9 @@ class SelectedFeedsMapperTest {
         feed_source_notifications_enabled = isNotificationEnabled,
         feed_source_hide_images = feedSourceHideImages,
         feed_source_fetch_failed = false,
+        category_id = feedSourceCategoryId,
+        is_blocked = false,
+        sort_key = pubDate ?: Long.MIN_VALUE + 1,
     )
 
     private class FakeDateFormatter : DateFormatter {

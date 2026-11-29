@@ -21,33 +21,56 @@ when showing read articles is off. Auto-hide ("Hide right away") becomes
 effective again when mark-as-read-on-scroll is disabled and showing read
 articles is off; showing read articles always keeps them in the list.
 
-## The cursor is a pair
+## One sort key
 
-`pub_date` is not unique, so it can't identify a row alone. The `ORDER BY` breaks ties
-on `url_hash`, and the cursor has to be that same `(pub_date, url_hash)` pair or paging
-lands mid-way through same-timestamped articles and repeats or skips them.
+Every article list (timeline, category, feed, bookmarks, the widget) reads the `feed_list_item` view
+(`View.sq`): one row per article with the feed columns the lists show, and its sort key:
 
-## Why four branches
+| Part | Value |
+|---|---|
+| `sort_key` | `COALESCE(pub_date, -9223372036854775807)`: the date; undated rows get the smallest key |
+| `url_hash` | tiebreak, so the key is unique |
 
-`pub_date` is nullable, and two things collide: SQLite sorts NULLs **first with ASC,
-last with DESC**, and comparing a NULL date yields NULL rather than false — which
-`WHERE` discards just like false. A plain comparison would therefore drop every undated
-article permanently. Hence one branch per sort order, times whether the cursor itself
-is dated:
+The smallest key puts undated rows where SQLite already sorts NULLs (last when newest first, first
+when oldest first), so there are no NULL branches. Newest first is the key descending, oldest first
+the key ascending, so one order is exactly the other reversed, exact-date ties included.
 
-| Sort | Cursor | Rows after it |
-|---|---|---|
-| DESC | dated | older dated rows, **plus all undated** (they're at the tail) |
-| DESC | undated | only undated rows further along the tiebreak |
-| ASC | dated | only later dated rows (undated already passed at the head) |
-| ASC | undated | remaining undated rows, **plus all dated** |
+`idx_feed_item_sort` indexes that key, followed by the columns the filters read (`feed_source_id`,
+`is_read`, `is_bookmarked`, `is_blocked`). SQLite walks it in order, rejects filtered-out rows
+without touching the table, and stops after `:pageSize` rows instead of sorting the whole list.
+
+## Why two list queries
+
+`selectFeeds` (newest first) and `selectFeedsOldestFirst` differ only in the cursor comparison and
+the `ORDER BY` direction. SQLite fixes a statement's plan when it's prepared, before parameters are
+bound, and it only skips the sort when the `ORDER BY` is the indexed key in a fixed direction. An
+`ORDER BY CASE WHEN :sortOrder = ...`, or `sort_key * :direction`, reads the index and then sorts
+every row (about 3 ms instead of 0.01 ms on 50k articles). Keep the two queries identical apart from
+the direction, and keep the view's key expression character-for-character the same as the index's.
+
+## The cursor is the last item's id
+
+`loadMoreFeeds` passes the id of the last loaded row as `:afterItemId`, and the query looks up that
+row's key itself, so Kotlin never rebuilds it. "After the cursor" is one row-value comparison,
+`(sort_key, url_hash) < (cursor's)` newest first and `>` oldest first. If the cursor row has been
+deleted before the next page loads, its key is NULL and nothing compares after it: paging stops at
+the loaded rows until the next reload.
+
+## Positions use the same key
+
+"Mark above/below as read" uses `selectUnreadIdsBesideItem`: the unread rows of the same filtered
+list whose key is larger (`:newer = 1`) or smaller than the target's. Above is newer when newest first
+and older when oldest first. It shares the list queries' filters and key, so the range matches the
+screen without loading the list. The target's key is looked up whether or not it's read, since it may
+have been marked read while it's still shown. `FeedStateRepository` passes the order the loaded pages
+were fetched in, which can lag a just-changed setting.
 
 ## Easy to break
 
-- The first-page gate tests `:lastUrlHash IS NULL`, not `:lastPubDate` — a real cursor
-  can legitimately hold a NULL date, so only the `NOT NULL` hash can mean "no cursor".
 - Invalidate the cursor only *after* a query succeeds: a failed refresh leaves the list
   on screen, so a nulled cursor re-appends page one as duplicates.
 - End of list is "last page shorter than page size", not `size % pageSize` —
   hide-read-items removes rows from the list, so its size proves nothing.
-- The predicate must mirror the `ORDER BY` exactly. Change one, change the other.
+- `feed_list_item.sort_key` and `idx_feed_item_sort` must use the same key expression, and the three
+  list queries the same filters. A new filter column belongs in the index too, or each rejected row
+  costs a table lookup.
