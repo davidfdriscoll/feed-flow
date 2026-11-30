@@ -54,15 +54,6 @@ internal class FeedStateRepository(
     private val mutableFeedListVersion: MutableStateFlow<Long> = MutableStateFlow(0L)
     val feedListVersion = mutableFeedListVersion.asStateFlow()
 
-    // Bumped when all local article data is wiped (E2E reset). Article IDs can come back after a
-    // wipe, so writes queued before it must not be applied to the recreated articles.
-    private val mutableLocalDataGeneration: MutableStateFlow<Long> = MutableStateFlow(0L)
-    val localDataGeneration: StateFlow<Long> = mutableLocalDataGeneration.asStateFlow()
-
-    fun onLocalDataWiped() {
-        mutableLocalDataGeneration.update { it + 1 }
-    }
-
     private val pendingNewArticlesMutableState = MutableStateFlow(0)
     val pendingNewArticlesState: StateFlow<Int> = pendingNewArticlesMutableState.asStateFlow()
 
