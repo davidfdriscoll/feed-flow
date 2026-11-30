@@ -1,5 +1,6 @@
 package com.prof18.feedflow.shared.domain.feed
 
+import com.prof18.feedflow.core.model.FeedGrouping
 import com.prof18.feedflow.core.model.FeedOrder
 import com.prof18.feedflow.core.model.FeedSource
 import com.prof18.feedflow.database.DatabaseHelper
@@ -209,7 +210,7 @@ class FeedStateRepositoryTest : KoinTestBase() {
     fun `group by feed pages through each feed in title order without gaps or duplicates`() = runTest(testDispatcher) {
         FeedOrder.entries.forEach { order ->
             appearanceSettingsRepository.setFeedOrder(order)
-            appearanceSettingsRepository.setGroupByFeed(true)
+            appearanceSettingsRepository.setFeedGrouping(FeedGrouping.FEED)
             val beta = createSource("Beta-$order")
             val alpha = createSource("alpha-$order")
             insertSources(beta, alpha)
@@ -242,7 +243,7 @@ class FeedStateRepositoryTest : KoinTestBase() {
 
     @Test
     fun `group by feed is ignored for a single feed filter`() = runTest(testDispatcher) {
-        appearanceSettingsRepository.setGroupByFeed(true)
+        appearanceSettingsRepository.setFeedGrouping(FeedGrouping.FEED)
         val source = createSource("source-1")
         insertSources(source)
         insertItem("older", 1, source)

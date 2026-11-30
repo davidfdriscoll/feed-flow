@@ -3,6 +3,7 @@ package com.prof18.feedflow.shared.domain.feed
 import co.touchlab.kermit.Logger
 import com.prof18.feedflow.core.domain.DateFormatter
 import com.prof18.feedflow.core.model.FeedFilter
+import com.prof18.feedflow.core.model.FeedGrouping
 import com.prof18.feedflow.core.model.FeedItem
 import com.prof18.feedflow.core.model.FeedItemId
 import com.prof18.feedflow.core.model.FeedOrder
@@ -85,7 +86,8 @@ internal class FeedStateRepository(
             val feedFilter = currentFeedFilterMutableState.value
             val sortOrder = feedAppearanceSettingsRepository.getFeedOrder()
             // A single-feed list is one group already.
-            val groupBySource = feedAppearanceSettingsRepository.getGroupByFeed() && feedFilter !is FeedFilter.Source
+            val groupBySource = feedAppearanceSettingsRepository.getFeedGrouping() == FeedGrouping.FEED &&
+                feedFilter !is FeedFilter.Source
 
             val feeds = fetchPage(feedFilter, sortOrder, groupBySource, afterItemId = null)
             if (keepListIfAwayFromTop && isHoldingScrolledList()) {

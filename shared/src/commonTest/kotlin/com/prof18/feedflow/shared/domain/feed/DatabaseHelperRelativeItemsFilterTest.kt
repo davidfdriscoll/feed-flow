@@ -3,6 +3,7 @@ package com.prof18.feedflow.shared.domain.feed
 import app.cash.sqldelight.db.SqlDriver
 import com.prof18.feedflow.core.model.ArticleOpenMode
 import com.prof18.feedflow.core.model.FeedFilter
+import com.prof18.feedflow.core.model.FeedGrouping
 import com.prof18.feedflow.core.model.FeedItemId
 import com.prof18.feedflow.core.model.FeedOrder
 import com.prof18.feedflow.core.model.FeedSourceCategory
@@ -135,7 +136,7 @@ class DatabaseHelperRelativeItemsFilterTest : KoinTestBase() {
             for (above in listOf(true, false)) {
                 seedGroupedItems()
                 feedAppearanceSettingsRepository.setFeedOrder(order)
-                feedAppearanceSettingsRepository.setGroupByFeed(true)
+                feedAppearanceSettingsRepository.setFeedGrouping(FeedGrouping.FEED)
                 feedStateRepository.updateFeedFilter(FeedFilter.Timeline)
                 advanceUntilIdle()
 
@@ -162,7 +163,7 @@ class DatabaseHelperRelativeItemsFilterTest : KoinTestBase() {
                 assertEquals(expected.toSet(), readInState.toSet(), context)
             }
         }
-        feedAppearanceSettingsRepository.setGroupByFeed(false)
+        feedAppearanceSettingsRepository.setFeedGrouping(FeedGrouping.NONE)
     }
 
     private suspend fun seedGroupedItems() {
