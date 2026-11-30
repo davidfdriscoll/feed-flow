@@ -67,19 +67,23 @@ AND is_blocked = 0;
 -- Every list of articles (timeline, category, feed, bookmarks, widget) comes from this query, and
 -- its position-based actions ("mark above/below as read") read positions from it too, so they all
 -- agree on the order. Rows sort ascending on one key, built once in `ordered`:
---   date_key  pub_date, negated for newest first. Undated rows get the extreme key that sorts
---             them where SQLite sorts NULLs: last newest first, first oldest first
---   url_hash  tiebreak, so the key is unique
+--   group_title, group_id  the feed's title and id when grouped by feed, so each feed is a block
+--   date_key               pub_date, negated for newest first. Undated rows get the extreme key
+--                          that sorts them where SQLite sorts NULLs: last newest first, first oldest first
+--   url_hash               tiebreak, so the key is unique
 -- Pages follow a keyset cursor (rows after :afterItemId), never LIMIT/OFFSET. See docs/PAGINATION.md.
 selectFeeds:
 WITH ordered AS (
     SELECT
         feed_item.url_hash,
+        CASE WHEN :groupBySource THEN lower(feed_source.title) ELSE '' END AS group_title,
+        CASE WHEN :groupBySource THEN feed_source.url_hash ELSE '' END AS group_id,
         CASE :sortOrder
             WHEN 'DESC' THEN COALESCE(-feed_item.pub_date, 9223372036854775807)
             ELSE COALESCE(feed_item.pub_date, -9223372036854775807)
         END AS date_key
     FROM feed_item
+    INNER JOIN feed_source ON feed_item.feed_source_id = feed_source.url_hash
 )
 SELECT feed_item.url_hash, feed_item.url, feed_item.title, subtitle, image_url, pub_date, comments_url, is_read, is_bookmarked, notification_sent, audio_url, feed_source.title AS feed_source_title, feed_source.url_hash AS feed_source_id, feed_source.url AS feed_source_url, feed_source.last_sync_timestamp AS feed_source_last_sync_timestamp, feed_source_category.id AS feed_source_category_id, feed_source_category.title AS feed_source_category_title, feed_source.logo_url AS feed_source_logo_url, feed_source_preferences.article_open_mode AS feed_source_article_open_mode, feed_source_preferences.is_hidden AS feed_source_is_hidden, feed_source_preferences.is_pinned AS feed_source_is_pinned, feed_source_preferences.notifications_enabled AS feed_source_notifications_enabled, feed_source_preferences.hide_images AS feed_source_hide_images, feed_source.fetch_failed AS feed_source_fetch_failed FROM ordered
 INNER JOIN feed_item ON feed_item.url_hash = ordered.url_hash
@@ -97,9 +101,10 @@ AND (:isHidden IS NULL OR COALESCE(feed_source_preferences.is_hidden, 0) = :isHi
 AND is_blocked = 0
 AND (
     :afterItemId IS NULL
-    OR (ordered.date_key, ordered.url_hash) > (after_row.date_key, after_row.url_hash)
+    OR (ordered.group_title, ordered.group_id, ordered.date_key, ordered.url_hash)
+        > (after_row.group_title, after_row.group_id, after_row.date_key, after_row.url_hash)
 )
-ORDER BY ordered.date_key, ordered.url_hash
+ORDER BY ordered.group_title, ordered.group_id, ordered.date_key, ordered.url_hash
 LIMIT :pageSize;
 
 selectFeedUrlsForFilter:

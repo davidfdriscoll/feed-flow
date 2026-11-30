@@ -23,6 +23,7 @@ struct FeedListSettingsScreen: View {
         rightSwipeActionType: .toggleBookmarkStatus,
         isRemoveTitleFromDescriptionEnabled: false,
         feedOrder: .newestFirst,
+        feedGrouping: FeedGrouping.none,
         isHideUnreadDotEnabled: false,
         isHideFeedSourceEnabled: false,
         descriptionLineLimit: .three
@@ -84,6 +85,10 @@ struct FeedListSettingsScreen: View {
             feedOrder: Binding(
                 get: { settingsState.feedOrder },
                 set: { vmStoreOwner.instance.updateFeedOrder(feedOrder: $0) }
+            ),
+            feedGrouping: Binding(
+                get: { settingsState.feedGrouping },
+                set: { vmStoreOwner.instance.updateFeedGrouping(grouping: $0) }
             ),
             isHideUnreadDotEnabled: Binding(
                 get: { settingsState.isHideUnreadDotEnabled },

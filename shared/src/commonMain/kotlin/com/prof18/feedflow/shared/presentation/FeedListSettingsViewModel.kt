@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.prof18.feedflow.core.model.DateFormat
 import com.prof18.feedflow.core.model.DescriptionLineLimit
 import com.prof18.feedflow.core.model.FeedFontSizes
+import com.prof18.feedflow.core.model.FeedGrouping
 import com.prof18.feedflow.core.model.FeedLayout
 import com.prof18.feedflow.core.model.FeedListSettingsState
 import com.prof18.feedflow.core.model.SwipeActionType
@@ -47,6 +48,7 @@ class FeedListSettingsViewModel internal constructor(
         val rightSwipeAction = feedAppearanceSettingsRepository.getSwipeAction(SwipeDirection.RIGHT)
         val isRemoveTitleFromDescriptionEnabled = feedAppearanceSettingsRepository.getRemoveTitleFromDescription()
         val feedOrder = feedAppearanceSettingsRepository.getFeedOrder()
+        val feedGrouping = feedAppearanceSettingsRepository.getFeedGrouping()
         val isHideUnreadDotEnabled = feedAppearanceSettingsRepository.getHideUnreadDot()
         val isHideFeedSourceEnabled = feedAppearanceSettingsRepository.getHideFeedSource()
         val descriptionLineLimit = feedAppearanceSettingsRepository.getDescriptionLineLimit()
@@ -65,6 +67,7 @@ class FeedListSettingsViewModel internal constructor(
                 rightSwipeActionType = rightSwipeAction,
                 isRemoveTitleFromDescriptionEnabled = isRemoveTitleFromDescriptionEnabled,
                 feedOrder = feedOrder,
+                feedGrouping = feedGrouping,
                 isHideUnreadDotEnabled = isHideUnreadDotEnabled,
                 isHideFeedSourceEnabled = isHideFeedSourceEnabled,
                 descriptionLineLimit = descriptionLineLimit,
@@ -171,6 +174,16 @@ class FeedListSettingsViewModel internal constructor(
         feedAppearanceSettingsRepository.setFeedOrder(feedOrder)
         stateMutableFlow.update {
             it.copy(feedOrder = feedOrder)
+        }
+        viewModelScope.launch {
+            feedStateRepository.getFeeds()
+        }
+    }
+
+    fun updateFeedGrouping(grouping: FeedGrouping) {
+        feedAppearanceSettingsRepository.setFeedGrouping(grouping)
+        stateMutableFlow.update {
+            it.copy(feedGrouping = grouping)
         }
         viewModelScope.launch {
             feedStateRepository.getFeeds()

@@ -28,6 +28,7 @@ Its `ordered` CTE builds a single ascending sort key per row:
 
 | Part | Value |
 |---|---|
+| `group_title`, `group_id` | the feed's lowercased title and id when **Group by feed** is on, so each feed is one block; `''` otherwise |
 | `date_key` | `pub_date`, negated for newest first |
 | `url_hash` | tiebreak, so the key is unique |
 
