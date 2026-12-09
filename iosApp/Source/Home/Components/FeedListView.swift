@@ -39,6 +39,7 @@ struct FeedListView: View {
         descriptionLineLimit: .three
     )
     let nextFeedPreviewState: NextFeedPreviewState
+    var isGroupedByFeed = false
 
     let onReloadClick: () -> Void
     let onAddFeedClick: () -> Void
@@ -114,17 +115,21 @@ struct FeedListView: View {
                             }
                         } else {
                             List {
-                                ForEach(feedItems, id: \.element.id) { index, feedItem in
-                                    feedItemRow(
-                                        index: index,
-                                        feedItem: feedItem,
-                                        feedLayout: itemFeedLayout,
-                                        isGridCell: false,
-                                        allowsSwipeActions: true
-                                    )
-                                    .listRowSeparator(itemFeedLayout == .list ? .automatic : .hidden)
-                                    .listRowInsets(EdgeInsets())
-                                    .listRowBackground(Color.clear)
+                                if isGroupedByFeed {
+                                    ForEach(FeedGroup.groups(from: feedItems)) { group in
+                                        Section {
+                                            listRows(group.items, feedLayout: itemFeedLayout)
+                                        } header: {
+                                            FeedGroupHeaderView(
+                                                feedSource: group.feedSource,
+                                                background: feedContentBackground(for: itemFeedLayout),
+                                                horizontalInset: centeringMargin
+                                            )
+                                                .listRowInsets(EdgeInsets())
+                                        }
+                                    }
+                                } else {
+                                    listRows(feedItems, feedLayout: itemFeedLayout)
                                 }
 
                                 footerButtons
@@ -175,6 +180,24 @@ struct FeedListView: View {
         }
     }
 
+    private func listRows(
+        _ items: [(offset: Int, element: FeedItem)],
+        feedLayout: FeedLayout
+    ) -> some View {
+        ForEach(items, id: \.element.id) { index, feedItem in
+            feedItemRow(
+                index: index,
+                feedItem: feedItem,
+                feedLayout: feedLayout,
+                isGridCell: false,
+                allowsSwipeActions: true
+            )
+            .listRowSeparator(feedLayout == .list ? .automatic : .hidden)
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+        }
+    }
+
     private var normalizedLayout: FeedLayout {
         feedLayout == .grid ? .bigImage : feedLayout
     }
@@ -192,28 +215,24 @@ struct FeedListView: View {
                 maxContentWidth: maxContentWidth
             )
             VStack(spacing: Spacing.regular) {
-                HStack(alignment: .top, spacing: Spacing.regular) {
-                    ForEach(0 ..< columnCount, id: \.self) { column in
-                        LazyVStack(spacing: Spacing.regular) {
-                            ForEach(
-                                gridFeedItems(
-                                    feedItems: feedItems,
-                                    column: column,
-                                    columnCount: columnCount
-                                ),
-                                id: \.element.id
-                            ) { index, feedItem in
-                                feedItemRow(
-                                    index: index,
-                                    feedItem: feedItem,
-                                    feedLayout: feedLayout,
-                                    isGridCell: true,
-                                    allowsSwipeActions: false
+                if isGroupedByFeed {
+                    LazyVStack(spacing: Spacing.regular, pinnedViews: [.sectionHeaders]) {
+                        ForEach(FeedGroup.groups(from: feedItems)) { group in
+                            Section {
+                                gridColumns(group.items, feedLayout: feedLayout, columnCount: columnCount)
+                            } header: {
+                                FeedGroupHeaderView(
+                                    feedSource: group.feedSource,
+                                    background: feedContentBackground(for: feedLayout)
                                 )
+                                // Reach the screen edges past the grid's side padding, so the pinned header
+                                // fully covers cards scrolling under it and its text lines up with the cards.
+                                .padding(.horizontal, -Spacing.regular)
                             }
                         }
-                        .frame(maxWidth: .infinity)
                     }
+                } else {
+                    gridColumns(feedItems, feedLayout: feedLayout, columnCount: columnCount)
                 }
 
                 footerButtons
@@ -222,7 +241,38 @@ struct FeedListView: View {
         .coordinateSpace(.named(coordinateSpaceName))
         .background(feedContentBackground(for: feedLayout))
         .safeAreaPadding(.horizontal, Spacing.regular)
-        .safeAreaPadding(.top, Spacing.regular)
+        // Pinned group headers stick at the safe-area edge; extra top padding there would let cards show above them.
+        .safeAreaPadding(.top, isGroupedByFeed ? 0 : Spacing.regular)
+    }
+
+    private func gridColumns(
+        _ feedItems: [(offset: Int, element: FeedItem)],
+        feedLayout: FeedLayout,
+        columnCount: Int
+    ) -> some View {
+        HStack(alignment: .top, spacing: Spacing.regular) {
+            ForEach(0 ..< columnCount, id: \.self) { column in
+                LazyVStack(spacing: Spacing.regular) {
+                    ForEach(
+                        gridFeedItems(
+                            feedItems: feedItems,
+                            column: column,
+                            columnCount: columnCount
+                        ),
+                        id: \.element.id
+                    ) { index, feedItem in
+                        feedItemRow(
+                            index: index,
+                            feedItem: feedItem,
+                            feedLayout: feedLayout,
+                            isGridCell: true,
+                            allowsSwipeActions: false
+                        )
+                    }
+                }
+                .frame(maxWidth: .infinity)
+            }
+        }
     }
 
     private func gridFeedItems(
