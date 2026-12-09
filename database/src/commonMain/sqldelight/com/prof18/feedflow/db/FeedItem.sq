@@ -104,6 +104,43 @@ AND (:afterItemId IS NULL OR (sort_key, url_hash) > (
 ORDER BY sort_key ASC, url_hash ASC
 LIMIT :pageSize;
 
+-- Grouped by feed: each feed is one block, blocks by (lower(feed title), feed id) in both orders,
+-- and inside a block the list's sort key in the direction of :sortOrder. The blocks don't follow
+-- idx_feed_item_sort, so this sorts the filtered rows anyway and one query covers both directions.
+selectFeedsGroupedByFeed:
+WITH cursor_row AS (
+    SELECT lower(feed_source_title) AS group_title, feed_source_id AS group_id, sort_key, url_hash
+    FROM feed_list_item WHERE url_hash = :afterItemId
+)
+SELECT item.* FROM feed_list_item AS item
+LEFT JOIN cursor_row ON 1
+WHERE (:isRead IS NULL OR item.is_read = :isRead)
+AND (:isBookmarked IS NULL OR item.is_bookmarked = :isBookmarked)
+AND (:feedSourceId IS NULL OR item.feed_source_id = :feedSourceId)
+AND (:feedSourceCategoryId IS NULL OR item.feed_source_category_id = :feedSourceCategoryId)
+AND (:isUncategorized IS NULL OR (:isUncategorized = 1 AND item.category_id IS NULL))
+AND (:isHidden IS NULL OR COALESCE(item.feed_source_is_hidden, 0) = :isHidden)
+AND item.is_blocked = 0
+AND (
+    :afterItemId IS NULL
+    OR (lower(item.feed_source_title), item.feed_source_id) > (cursor_row.group_title, cursor_row.group_id)
+    OR (
+        lower(item.feed_source_title) = cursor_row.group_title AND item.feed_source_id = cursor_row.group_id
+        AND (
+            (:sortOrder = 'DESC' AND (item.sort_key, item.url_hash) < (cursor_row.sort_key, cursor_row.url_hash))
+            OR (:sortOrder = 'ASC' AND (item.sort_key, item.url_hash) > (cursor_row.sort_key, cursor_row.url_hash))
+        )
+    )
+)
+ORDER BY
+    lower(item.feed_source_title),
+    item.feed_source_id,
+    CASE WHEN :sortOrder = 'DESC' THEN item.sort_key END DESC,
+    CASE WHEN :sortOrder = 'DESC' THEN item.url_hash END DESC,
+    CASE WHEN :sortOrder = 'ASC' THEN item.sort_key END ASC,
+    CASE WHEN :sortOrder = 'ASC' THEN item.url_hash END ASC
+LIMIT :pageSize;
+
 -- Unread rows of the same filtered list with a larger sort key than :targetItemId (:newer = 1,
 -- above it when newest first) or a smaller one (:newer = 0).
 selectUnreadIdsBesideItem:
@@ -121,6 +158,45 @@ AND (
     ))
     OR (:newer = 0 AND (sort_key, url_hash) < (
         (SELECT sort_key FROM feed_list_item WHERE url_hash = :targetItemId), :targetItemId
+    ))
+);
+
+-- selectUnreadIdsBesideItem for the grouped list: unread rows above (:above = 1) or below
+-- (:above = 0) :targetItemId in selectFeedsGroupedByFeed's order.
+selectUnreadIdsBesideItemGroupedByFeed:
+WITH target AS (
+    SELECT lower(feed_source_title) AS group_title, feed_source_id AS group_id, sort_key, url_hash
+    FROM feed_list_item WHERE url_hash = :targetItemId
+)
+SELECT item.url_hash FROM feed_list_item AS item
+INNER JOIN target ON 1
+WHERE item.is_read = 0
+AND (:isBookmarked IS NULL OR item.is_bookmarked = :isBookmarked)
+AND (:feedSourceId IS NULL OR item.feed_source_id = :feedSourceId)
+AND (:feedSourceCategoryId IS NULL OR item.feed_source_category_id = :feedSourceCategoryId)
+AND (:isUncategorized IS NULL OR (:isUncategorized = 1 AND item.category_id IS NULL))
+AND (:isHidden IS NULL OR COALESCE(item.feed_source_is_hidden, 0) = :isHidden)
+AND item.is_blocked = 0
+AND (
+    (:above = 1 AND (
+        (lower(item.feed_source_title), item.feed_source_id) < (target.group_title, target.group_id)
+        OR (
+            lower(item.feed_source_title) = target.group_title AND item.feed_source_id = target.group_id
+            AND (
+                (:sortOrder = 'DESC' AND (item.sort_key, item.url_hash) > (target.sort_key, target.url_hash))
+                OR (:sortOrder = 'ASC' AND (item.sort_key, item.url_hash) < (target.sort_key, target.url_hash))
+            )
+        )
+    ))
+    OR (:above = 0 AND (
+        (lower(item.feed_source_title), item.feed_source_id) > (target.group_title, target.group_id)
+        OR (
+            lower(item.feed_source_title) = target.group_title AND item.feed_source_id = target.group_id
+            AND (
+                (:sortOrder = 'DESC' AND (item.sort_key, item.url_hash) < (target.sort_key, target.url_hash))
+                OR (:sortOrder = 'ASC' AND (item.sort_key, item.url_hash) > (target.sort_key, target.url_hash))
+            )
+        )
     ))
 );
 

@@ -188,6 +188,7 @@ class DatabaseHelper(
         pageSize: Long,
         showReadItems: Boolean,
         sortOrder: FeedOrder,
+        groupBySource: Boolean = false,
         afterItemId: String? = null,
     ): List<Feed_list_item> = withContext(backgroundDispatcher) {
         val queries = dbRef.feedItemQueries
@@ -197,8 +198,19 @@ class DatabaseHelper(
         val isBookmarked = feedFilter.getBookmarkFlag()
         val isUncategorized = feedFilter.getIsUncategorized()
         val isHidden = feedFilter.getIsHiddenFromTimelineFlag()
-        when (sortOrder) {
-            FeedOrder.NEWEST_FIRST -> queries.selectFeeds(
+        when {
+            groupBySource -> queries.selectFeedsGroupedByFeed(
+                isRead = isRead,
+                isBookmarked = isBookmarked,
+                feedSourceId = feedSourceId,
+                feedSourceCategoryId = categoryId,
+                isUncategorized = isUncategorized,
+                isHidden = isHidden,
+                afterItemId = afterItemId,
+                sortOrder = sortOrder.sqlValue,
+                pageSize = pageSize,
+            )
+            sortOrder == FeedOrder.NEWEST_FIRST -> queries.selectFeeds(
                 isRead = isRead,
                 isBookmarked = isBookmarked,
                 feedSourceId = feedSourceId,
@@ -208,7 +220,7 @@ class DatabaseHelper(
                 afterItemId = afterItemId,
                 pageSize = pageSize,
             )
-            FeedOrder.OLDEST_FIRST -> queries.selectFeedsOldestFirst(
+            else -> queries.selectFeedsOldestFirst(
                 isRead = isRead,
                 isBookmarked = isBookmarked,
                 feedSourceId = feedSourceId,
@@ -698,14 +710,24 @@ class DatabaseHelper(
         targetItemId: String,
         feedFilter: FeedFilter,
         sortOrder: FeedOrder,
-    ): List<String> = getUnreadItemIdsBeside(targetItemId, feedFilter, newer = sortOrder == FeedOrder.NEWEST_FIRST)
+        groupBySource: Boolean = false,
+    ): List<String> = if (groupBySource) {
+        getUnreadItemIdsBesideInGroups(targetItemId, feedFilter, sortOrder, above = true)
+    } else {
+        getUnreadItemIdsBeside(targetItemId, feedFilter, newer = sortOrder == FeedOrder.NEWEST_FIRST)
+    }
 
     /** Unread items listed below [targetItemId] in [feedFilter] shown in this order. */
     suspend fun getUnreadItemIdsBelow(
         targetItemId: String,
         feedFilter: FeedFilter,
         sortOrder: FeedOrder,
-    ): List<String> = getUnreadItemIdsBeside(targetItemId, feedFilter, newer = sortOrder == FeedOrder.OLDEST_FIRST)
+        groupBySource: Boolean = false,
+    ): List<String> = if (groupBySource) {
+        getUnreadItemIdsBesideInGroups(targetItemId, feedFilter, sortOrder, above = false)
+    } else {
+        getUnreadItemIdsBeside(targetItemId, feedFilter, newer = sortOrder == FeedOrder.OLDEST_FIRST)
+    }
 
     // The Read list holds no unread items, so there is nothing to mark on either side.
     private suspend fun getUnreadItemIdsBeside(
@@ -723,6 +745,27 @@ class DatabaseHelper(
                 isUncategorized = feedFilter.getIsUncategorized(),
                 isHidden = feedFilter.getIsHiddenFromTimelineFlag(),
                 newer = if (newer) 1L else 0L,
+            )
+            .executeAsList()
+    }
+
+    private suspend fun getUnreadItemIdsBesideInGroups(
+        targetItemId: String,
+        feedFilter: FeedFilter,
+        sortOrder: FeedOrder,
+        above: Boolean,
+    ): List<String> = withContext(backgroundDispatcher) {
+        if (feedFilter is FeedFilter.Read) return@withContext emptyList()
+        dbRef.feedItemQueries
+            .selectUnreadIdsBesideItemGroupedByFeed(
+                targetItemId = targetItemId,
+                isBookmarked = feedFilter.getBookmarkFlag(),
+                feedSourceId = feedFilter.getFeedSourceId(),
+                feedSourceCategoryId = feedFilter.getCategoryId(),
+                isUncategorized = feedFilter.getIsUncategorized(),
+                isHidden = feedFilter.getIsHiddenFromTimelineFlag(),
+                above = if (above) 1L else 0L,
+                sortOrder = sortOrder.sqlValue,
             )
             .executeAsList()
     }

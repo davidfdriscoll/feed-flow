@@ -48,6 +48,16 @@ bound, and it only skips the sort when the `ORDER BY` is the indexed key in a fi
 every row (about 3 ms instead of 0.01 ms on 50k articles). Keep the two queries identical apart from
 the direction, and keep the view's key expression character-for-character the same as the index's.
 
+## Grouped by feed
+
+With **Group by → Feed**, lists come from `selectFeedsGroupedByFeed`, and mark above/below uses
+`selectUnreadIdsBesideItemGroupedByFeed`. Each feed is one block, ordered by
+`(lower(feed title), feed id)` ascending in both orders. Inside a block the order is the same key
+as the ungrouped list, in the direction of the sort order setting. The block order doesn't follow
+`idx_feed_item_sort`, so a grouped list sorts the filtered rows, about as fast as the ungrouped list
+was before that index, and one query with a direction `CASE` covers both orders. A single feed's
+list is one block already, so `FeedStateRepository` pages it with the ungrouped queries.
+
 ## The cursor is the last item's id
 
 `loadMoreFeeds` passes the id of the last loaded row as `:afterItemId`, and the query looks up that
@@ -71,6 +81,7 @@ were fetched in, which can lag a just-changed setting.
   on screen, so a nulled cursor re-appends page one as duplicates.
 - End of list is "last page shorter than page size", not `size % pageSize` —
   hide-read-items removes rows from the list, so its size proves nothing.
-- `feed_list_item.sort_key` and `idx_feed_item_sort` must use the same key expression, and the three
-  list queries the same filters. A new filter column belongs in the index too, or each rejected row
+- `feed_list_item.sort_key` and `idx_feed_item_sort` must use the same key expression, and the list
+  queries (`selectFeeds`, `selectFeedsOldestFirst`, `selectFeedsGroupedByFeed` and the two
+  `selectUnreadIdsBesideItem*`) the same filters. A new filter column belongs in the index too, or each rejected row
   costs a table lookup.

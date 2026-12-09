@@ -1,5 +1,6 @@
 package com.prof18.feedflow.shared.domain.feed
 
+import com.prof18.feedflow.core.model.FeedGrouping
 import com.prof18.feedflow.core.model.FeedOrder
 import com.prof18.feedflow.core.model.FeedSource
 import com.prof18.feedflow.database.DatabaseHelper
@@ -203,6 +204,54 @@ class FeedStateRepositoryTest : KoinTestBase() {
 
         assertEquals(0, repository.pendingNewArticlesState.value)
         assertTrue(repository.setFeedListAwayFromTop(false))
+    }
+
+    @Test
+    fun `group by feed pages through each feed in title order without gaps or duplicates`() = runTest(testDispatcher) {
+        FeedOrder.entries.forEach { order ->
+            appearanceSettingsRepository.setFeedOrder(order)
+            appearanceSettingsRepository.setFeedGrouping(FeedGrouping.FEED)
+            val beta = createSource("Beta-$order")
+            val alpha = createSource("alpha-$order")
+            insertSources(beta, alpha)
+            val itemsPerSource = FeedStateRepository.FEED_DB_PAGE_SIZE.toInt()
+            repeat(itemsPerSource) { index ->
+                // Interleave the dates so a date-only order would mix the two feeds.
+                insertItem("$order-beta-$index", index * 2L + 1, beta)
+                insertItem("$order-alpha-$index", index * 2L + 2, alpha)
+            }
+
+            repository.getFeeds()
+            repeat(3) { repository.loadMoreFeeds() }
+
+            val items = repository.feedState.value
+            assertEquals(itemsPerSource * 2, items.size)
+            assertEquals(items.size, items.map { it.id }.toSet().size)
+            // Case-insensitive title order: "alpha" before "Beta".
+            assertEquals(
+                List(itemsPerSource) { alpha.id } + List(itemsPerSource) { beta.id },
+                items.map { it.feedSource.id },
+            )
+            items.chunked(itemsPerSource).forEach { group ->
+                val dates = group.map { requireNotNull(it.pubDateMillis) }
+                val expected = if (order == FeedOrder.NEWEST_FIRST) dates.sortedDescending() else dates.sorted()
+                assertEquals(expected, dates)
+            }
+            databaseHelper.deleteAll()
+        }
+    }
+
+    @Test
+    fun `group by feed is ignored for a single feed filter`() = runTest(testDispatcher) {
+        appearanceSettingsRepository.setFeedGrouping(FeedGrouping.FEED)
+        val source = createSource("source-1")
+        insertSources(source)
+        insertItem("older", 1, source)
+        insertItem("newer", 2, source)
+
+        repository.updateFeedSourceFilter(source.id)
+
+        assertEquals(listOf("newer", "older"), repository.feedState.value.map { it.title })
     }
 
     private suspend fun insertSources(vararg sources: FeedSource) {
