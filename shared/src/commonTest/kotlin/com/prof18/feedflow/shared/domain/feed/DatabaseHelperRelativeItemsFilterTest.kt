@@ -44,19 +44,21 @@ class DatabaseHelperRelativeItemsFilterTest : KoinTestBase() {
                 databaseHelper.ensureCloudSyncState(SESSION_ID)
                 val target = if (newer) "old" else "new"
                 val expectedIds = filterIds - target
-                val selectedIds = if (newer) {
-                    databaseHelper.getNewerItems(target, filter)
-                } else {
-                    databaseHelper.getOlderItems(target, filter)
-                }
+                // Newest first, newer articles are listed above.
+                val selectedIds = databaseHelper.getUnreadItemIdsBeside(
+                    targetItemId = target,
+                    feedFilter = filter,
+                    sortOrder = FeedOrder.NEWEST_FIRST,
+                    above = newer,
+                )
                 val context = "$filter, newer=$newer"
                 assertEquals(expectedIds, selectedIds.toSet(), context)
 
-                if (newer) {
-                    databaseHelper.markAllNewerAsRead(target, filter, cloudSessionId = SESSION_ID)
-                } else {
-                    databaseHelper.markAllOlderAsRead(target, filter, cloudSessionId = SESSION_ID)
-                }
+                databaseHelper.updateReadStatus(
+                    selectedIds.map { FeedItemId(it) },
+                    isRead = true,
+                    cloudSessionId = SESSION_ID,
+                )
 
                 assertEquals(expectedIds + "read", readItemIds(), context)
                 val pending = databaseHelper.getCloudPendingArticleFlags(SESSION_ID)
@@ -68,6 +70,38 @@ class DatabaseHelperRelativeItemsFilterTest : KoinTestBase() {
             }
         }
     }
+
+    @Test
+    fun `above and below split the list at every article including undated and same-date ones`() =
+        runTest(testDispatcher) {
+            databaseHelper.deleteAll()
+            databaseHelper.insertFeedSourceWithCategory(selectedSource)
+            databaseHelper.insertFeedItems(
+                listOf("dated-30", "tie-20-a", "tie-20-b", "undated-a", "undated-b", "dated-10")
+                    .mapIndexed { index, id -> buildFeedItem(id, id, 30L - index, selectedSource) },
+                lastSyncTimestamp = 0,
+            )
+            sqlDriver.execute(
+                identifier = null,
+                sql = "UPDATE feed_item SET pub_date = CASE " +
+                    "WHEN url_hash LIKE 'tie-%' THEN 20 WHEN url_hash LIKE 'undated-%' THEN NULL ELSE pub_date END",
+                parameters = 0,
+            ).value
+            for (order in FeedOrder.entries) {
+                val shown = databaseHelper.getFeedItems(
+                    feedFilter = FeedFilter.Timeline,
+                    pageSize = 100,
+                    showReadItems = true,
+                    sortOrder = order,
+                ).map { it.url_hash }
+                shown.forEachIndexed { index, target ->
+                    val above = databaseHelper.getUnreadItemIdsBeside(target, FeedFilter.Timeline, order, above = true)
+                    val below = databaseHelper.getUnreadItemIdsBeside(target, FeedFilter.Timeline, order, above = false)
+                    assertEquals(shown.take(index).toSet(), above.toSet(), "$order, above $target")
+                    assertEquals(shown.drop(index + 1).toSet(), below.toSet(), "$order, below $target")
+                }
+            }
+        }
 
     @Test
     fun `repository bookmark mark above and below honors both feed orders`() = runTest(testDispatcher) {

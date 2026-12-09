@@ -84,6 +84,21 @@ class CloudPendingArticleFlagsDatabaseTest : KoinTestBase() {
     }
 
     @Test
+    fun `read status update covers more articles than one SQL statement holds`() = runTest(testDispatcher) {
+        // Older Android SQLite allows 999 bound variables per statement, so the ids are updated in chunks.
+        val itemIds = List(2_000) { "item-$it" }
+        seedItems(*itemIds.toTypedArray())
+        databaseHelper.ensureCloudSyncState(SESSION_ID)
+
+        databaseHelper.updateReadStatus(itemIds.map { FeedItemId(it) }, isRead = true, cloudSessionId = SESSION_ID)
+
+        val readIds = databaseHelper.getAllFeedItemFlagsForCloud().filter { it.isRead }.map { it.id }
+        assertEquals(itemIds.toSet(), readIds.toSet())
+        val pendingIds = databaseHelper.getCloudPendingArticleFlags(SESSION_ID).map { it.itemId }
+        assertEquals(itemIds.toSet(), pendingIds.toSet())
+    }
+
+    @Test
     fun `bulk mark read captures only unread items in the selected feed`() = runTest(testDispatcher) {
         val selectedSource = FeedSourceGenerator.feedSource(id = "selected-source")
         val otherSource = FeedSourceGenerator.feedSource(id = "other-source")

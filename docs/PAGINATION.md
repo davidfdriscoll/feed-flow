@@ -42,6 +42,17 @@ is dated:
 | ASC | dated | only later dated rows (undated already passed at the head) |
 | ASC | undated | remaining undated rows, **plus all dated** |
 
+## Mark above/below uses the same cursor
+
+"Mark all above / below as read" uses `selectUnreadIdsAfterCursor`: `selectFeeds`' filters and
+cursor block, copied, with the target article as the cursor. Below is the rows after the target,
+the same rows the next pages would load. Above is the rows after the target in the opposite sort
+order: newest first and oldest first are exact reverses (undated rows at opposite ends, ties by
+`url_hash` in opposite directions), so keep them that way. The copy returns only ids, has no
+`ORDER BY` or `LIMIT`, and writes `is_read = 0` out so the timeline index applies; running
+`selectFeeds` itself without a limit was five times slower on large lists. Change both queries
+together; `DatabaseHelperRelativeItemsFilterTest` checks that they split the list at every article.
+
 ## Easy to break
 
 - The first-page gate tests `:lastUrlHash IS NULL`, not `:lastPubDate` — a real cursor

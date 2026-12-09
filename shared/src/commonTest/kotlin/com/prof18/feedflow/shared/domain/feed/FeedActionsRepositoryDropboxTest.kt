@@ -67,6 +67,30 @@ class FeedActionsRepositoryDropboxTest : KoinTestBase() {
         assertTrue(settingsRepository.getIsSyncUploadRequired())
     }
 
+    @Test
+    fun `marking all above as read records the marked articles for Dropbox sync`() = runTest(testDispatcher) {
+        enableDropboxSync()
+        val feedSource = createFeedSource()
+        databaseHelper.insertFeedSourceWithCategory(feedSource)
+        databaseHelper.insertFeedItems(
+            listOf(
+                buildFeedItem("newest", "Newest", 30_000L, feedSource),
+                buildFeedItem("target", "Target", 20_000L, feedSource),
+                buildFeedItem("oldest", "Oldest", 10_000L, feedSource),
+            ),
+            lastSyncTimestamp = 0,
+        )
+
+        feedActionsRepository.markAllAboveAsRead("target")
+
+        val session = requireNotNull(pendingCloudChanges.sessionForEdit())
+        val pending = databaseHelper.getCloudPendingArticleFlags(session).single()
+        assertEquals("newest", pending.itemId)
+        assertEquals(CloudArticleFlag.READ, pending.field)
+        assertTrue(pending.value)
+        assertTrue(settingsRepository.getIsSyncUploadRequired())
+    }
+
     private suspend fun assertPendingFalseField(field: CloudArticleFlag) {
         val session = requireNotNull(pendingCloudChanges.sessionForEdit())
         val pending = databaseHelper.getCloudPendingArticleFlags(session).single()

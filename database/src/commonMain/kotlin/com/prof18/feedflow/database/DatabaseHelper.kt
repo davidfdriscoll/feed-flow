@@ -449,7 +449,10 @@ class DatabaseHelper(
         cloudSessionId: String? = null,
         withCurrentSession: (() -> Unit) -> Unit = { it() },
     ) = cloudMutation(withCurrentSession, suspensionGuardReason = "Updating read status") {
-        dbRef.feedItemQueries.updateAllReadStatus(urlHash = feedItemId.map { it.id }, isRead = isRead)
+        // Older Android SQLite allows at most 999 bound variables per statement.
+        feedItemId.chunked(MAX_SQL_VARIABLES).forEach { chunk ->
+            dbRef.feedItemQueries.updateAllReadStatus(urlHash = chunk.map { it.id }, isRead = isRead)
+        }
         recordCloudPendingArticleFlags(cloudSessionId, feedItemId.map { it.id }, CloudArticleFlag.READ, isRead)
     }
 
@@ -674,92 +677,37 @@ class DatabaseHelper(
         recordCloudPendingArticleFlags(cloudSessionId, affectedItemIds, CloudArticleFlag.READ, true)
     }
 
-    suspend fun getNewerItems(targetItemId: String, feedFilter: FeedFilter): List<String> =
-        withContext(backgroundDispatcher) {
-            dbRef.feedItemQueries.selectNewerItems(
-                targetItemId = targetItemId,
-                feedSourceId = feedFilter.getFeedSourceId(),
-                feedSourceCategoryId = feedFilter.getCategoryId(),
-                isUncategorized = feedFilter.getIsUncategorized(),
-                isRead = feedFilter.getIsReadFlag(showReadItems = true),
-                isBookmarked = feedFilter.getBookmarkFlag(),
-                isHidden = feedFilter.getIsHiddenFromTimelineFlag(),
-            ).executeAsList()
-        }
-
-    suspend fun getOlderItems(targetItemId: String, feedFilter: FeedFilter): List<String> =
-        withContext(backgroundDispatcher) {
-            dbRef.feedItemQueries.selectOlderItems(
-                targetItemId = targetItemId,
-                feedSourceId = feedFilter.getFeedSourceId(),
-                feedSourceCategoryId = feedFilter.getCategoryId(),
-                isUncategorized = feedFilter.getIsUncategorized(),
-                isRead = feedFilter.getIsReadFlag(showReadItems = true),
-                isBookmarked = feedFilter.getBookmarkFlag(),
-                isHidden = feedFilter.getIsHiddenFromTimelineFlag(),
-            ).executeAsList()
-        }
-
-    suspend fun markAllNewerAsRead(
+    /**
+     * Unread items listed above or below [targetItemId] in [feedFilter] sorted by [sortOrder], in no
+     * particular order: the list's cursor, from the target. Newest first and oldest first are exact
+     * reverses, so the rows above the target are the rows after it in the other order.
+     */
+    suspend fun getUnreadItemIdsBeside(
         targetItemId: String,
         feedFilter: FeedFilter,
-        cloudSessionId: String? = null,
-        withCurrentSession: (() -> Unit) -> Unit = { it() },
-    ) = cloudMutation(withCurrentSession) {
-        val affectedItemIds = if (cloudSessionId == null) {
-            emptyList()
-        } else {
-            dbRef.feedItemQueries.selectNewerItems(
-                targetItemId = targetItemId,
-                feedSourceId = feedFilter.getFeedSourceId(),
-                feedSourceCategoryId = feedFilter.getCategoryId(),
-                isUncategorized = feedFilter.getIsUncategorized(),
-                isRead = feedFilter.getIsReadFlag(showReadItems = true),
-                isBookmarked = feedFilter.getBookmarkFlag(),
-                isHidden = feedFilter.getIsHiddenFromTimelineFlag(),
-            ).executeAsList()
+        sortOrder: FeedOrder,
+        above: Boolean,
+    ): List<String> = withContext(backgroundDispatcher) {
+        // The Read list holds no unread items.
+        if (feedFilter is FeedFilter.Read) return@withContext emptyList()
+        val queries = dbRef.feedItemQueries
+        val target = queries.selectFeedItemCursor(targetItemId).executeAsOneOrNull()
+            ?: return@withContext emptyList()
+        val pagingOrder = when {
+            !above -> sortOrder
+            sortOrder == FeedOrder.NEWEST_FIRST -> FeedOrder.OLDEST_FIRST
+            else -> FeedOrder.NEWEST_FIRST
         }
-        dbRef.feedItemQueries.markAllNewerAsRead(
-            targetItemId = targetItemId,
+        queries.selectUnreadIdsAfterCursor(
+            sortOrder = pagingOrder.sqlValue,
             feedSourceId = feedFilter.getFeedSourceId(),
             feedSourceCategoryId = feedFilter.getCategoryId(),
-            isUncategorized = feedFilter.getIsUncategorized(),
-            isRead = feedFilter.getIsReadFlag(showReadItems = true),
             isBookmarked = feedFilter.getBookmarkFlag(),
-            isHidden = feedFilter.getIsHiddenFromTimelineFlag(),
-        )
-        recordCloudPendingArticleFlags(cloudSessionId, affectedItemIds, CloudArticleFlag.READ, true)
-    }
-
-    suspend fun markAllOlderAsRead(
-        targetItemId: String,
-        feedFilter: FeedFilter,
-        cloudSessionId: String? = null,
-        withCurrentSession: (() -> Unit) -> Unit = { it() },
-    ) = cloudMutation(withCurrentSession) {
-        val affectedItemIds = if (cloudSessionId == null) {
-            emptyList()
-        } else {
-            dbRef.feedItemQueries.selectOlderItems(
-                targetItemId = targetItemId,
-                feedSourceId = feedFilter.getFeedSourceId(),
-                feedSourceCategoryId = feedFilter.getCategoryId(),
-                isUncategorized = feedFilter.getIsUncategorized(),
-                isRead = feedFilter.getIsReadFlag(showReadItems = true),
-                isBookmarked = feedFilter.getBookmarkFlag(),
-                isHidden = feedFilter.getIsHiddenFromTimelineFlag(),
-            ).executeAsList()
-        }
-        dbRef.feedItemQueries.markAllOlderAsRead(
-            targetItemId = targetItemId,
-            feedSourceId = feedFilter.getFeedSourceId(),
-            feedSourceCategoryId = feedFilter.getCategoryId(),
             isUncategorized = feedFilter.getIsUncategorized(),
-            isRead = feedFilter.getIsReadFlag(showReadItems = true),
-            isBookmarked = feedFilter.getBookmarkFlag(),
             isHidden = feedFilter.getIsHiddenFromTimelineFlag(),
-        )
-        recordCloudPendingArticleFlags(cloudSessionId, affectedItemIds, CloudArticleFlag.READ, true)
+            lastUrlHash = targetItemId,
+            lastPubDate = target.pub_date,
+        ).executeAsList()
     }
 
     suspend fun deleteOldFeedItems(timeThreshold: Long, feedFilter: FeedFilter) =
@@ -2441,5 +2389,6 @@ class DatabaseHelper(
         const val APP_DATABASE_NAME_DEBUG = "FeedFlowDB-debug"
         private val SLOW_TRANSACTION = 5.seconds
         private const val REMOVED_FEED_SOURCES_BATCH_SIZE = 500
+        private const val MAX_SQL_VARIABLES = 900
     }
 }

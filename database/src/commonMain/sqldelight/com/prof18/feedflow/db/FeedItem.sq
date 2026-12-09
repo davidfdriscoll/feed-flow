@@ -47,6 +47,10 @@ selectFeedItemContent:
 SELECT content FROM feed_item
 WHERE url_hash = :urlHash;
 
+-- The cursor values of one article, so "mark above/below as read" can page from it like the list does.
+selectFeedItemCursor:
+SELECT pub_date FROM feed_item WHERE url_hash = :urlHash;
+
 countUnreadFeeds:
 SELECT COUNT(*) FROM feed_item
 INNER JOIN feed_source
@@ -131,6 +135,69 @@ ORDER BY
     CASE WHEN :sortOrder = 'DESC' THEN pub_date END DESC,
     CASE WHEN :sortOrder = 'DESC' THEN feed_item.url_hash END DESC
 LIMIT :pageSize;
+
+-- "Mark above/below as read": the unread rows after the cursor in selectFeeds' order (above passes
+-- the opposite :sortOrder, since the two orders are exact reverses). The same filters and cursor as
+-- selectFeeds, keep them in step. Only ids, no ORDER BY, and is_read = 0 written out so the
+-- timeline index applies: a copy of selectFeeds itself was five times slower on large lists.
+selectUnreadIdsAfterCursor:
+SELECT feed_item.url_hash
+FROM feed_item
+INNER JOIN feed_source
+ON feed_item.feed_source_id == feed_source.url_hash
+LEFT JOIN feed_source_category
+ON feed_source.category_id == feed_source_category.id
+LEFT JOIN feed_source_preferences
+ON feed_source.url_hash = feed_source_preferences.feed_source_id
+WHERE feed_item.is_read = 0
+AND (:isBookmarked IS NULL OR is_bookmarked = :isBookmarked)
+AND (:feedSourceId IS NULL OR :feedSourceCategoryId IS NULL OR :isUncategorized IS NULL)
+AND (:feedSourceId IS NULL OR feed_item.feed_source_id = :feedSourceId)
+AND (:feedSourceCategoryId IS NULL OR feed_source_category.id = :feedSourceCategoryId)
+AND (:isUncategorized IS NULL OR (:isUncategorized = 1 AND feed_source.category_id IS NULL))
+AND (:isHidden IS NULL OR COALESCE(feed_source_preferences.is_hidden, 0) = :isHidden)
+AND is_blocked = 0
+AND (
+    :lastUrlHash IS NULL
+    OR (
+        :sortOrder = 'DESC'
+        AND (
+            (
+                :lastPubDate IS NOT NULL
+                AND (
+                    pub_date IS NULL
+                    OR pub_date < :lastPubDate
+                    OR (pub_date = :lastPubDate AND feed_item.url_hash < :lastUrlHash)
+                )
+            )
+            OR (
+                :lastPubDate IS NULL
+                AND pub_date IS NULL
+                AND feed_item.url_hash < :lastUrlHash
+            )
+        )
+    )
+    OR (
+        :sortOrder = 'ASC'
+        AND (
+            (
+                :lastPubDate IS NOT NULL
+                AND pub_date IS NOT NULL
+                AND (
+                    pub_date > :lastPubDate
+                    OR (pub_date = :lastPubDate AND feed_item.url_hash > :lastUrlHash)
+                )
+            )
+            OR (
+                :lastPubDate IS NULL
+                AND (
+                    pub_date IS NOT NULL
+                    OR feed_item.url_hash > :lastUrlHash
+                )
+            )
+        )
+    )
+);
 
 selectFeedUrlsForFilter:
 SELECT feed_item.url_hash FROM feed_item
@@ -315,172 +382,6 @@ UPDATE feed_item
 SET is_read = :isRead,
     notification_sent = CASE WHEN :isRead THEN 1 ELSE notification_sent END
 WHERE url_hash IN :urlHash;
-
-selectNewerItems:
-SELECT url_hash FROM feed_item
-WHERE is_read = 0
-AND (:isRead IS NULL OR is_read = :isRead)
-AND (:isBookmarked IS NULL OR is_bookmarked = :isBookmarked)
-AND is_blocked = 0
-AND EXISTS (
-    SELECT 1 FROM feed_source
-    LEFT JOIN feed_source_preferences
-    ON feed_source.url_hash = feed_source_preferences.feed_source_id
-    WHERE feed_source.url_hash = feed_item.feed_source_id
-    AND (:isHidden IS NULL OR COALESCE(feed_source_preferences.is_hidden, 0) = :isHidden)
-)
-AND EXISTS (SELECT 1 FROM feed_item WHERE url_hash = :targetItemId)
-AND (
-    (
-        (SELECT pub_date FROM feed_item WHERE url_hash = :targetItemId) IS NULL
-        AND (
-            pub_date IS NOT NULL
-            OR (pub_date IS NULL AND url_hash > :targetItemId)
-        )
-    )
-    OR (
-        (SELECT pub_date FROM feed_item WHERE url_hash = :targetItemId) IS NOT NULL
-        AND pub_date IS NOT NULL
-        AND (
-            pub_date > (SELECT pub_date FROM feed_item WHERE url_hash = :targetItemId)
-            OR (
-                pub_date = (SELECT pub_date FROM feed_item WHERE url_hash = :targetItemId)
-                AND url_hash > :targetItemId
-            )
-        )
-    )
-)
-AND (:feedSourceId IS NULL OR feed_source_id = :feedSourceId)
-AND (:feedSourceCategoryId IS NULL OR feed_source_id IN (
-    SELECT url_hash FROM feed_source WHERE category_id = :feedSourceCategoryId
-))
-AND (:isUncategorized IS NULL OR (:isUncategorized = 1 AND feed_source_id IN (
-    SELECT url_hash FROM feed_source WHERE category_id IS NULL
-)));
-
-selectOlderItems:
-SELECT url_hash FROM feed_item
-WHERE is_read = 0
-AND (:isRead IS NULL OR is_read = :isRead)
-AND (:isBookmarked IS NULL OR is_bookmarked = :isBookmarked)
-AND is_blocked = 0
-AND EXISTS (
-    SELECT 1 FROM feed_source
-    LEFT JOIN feed_source_preferences
-    ON feed_source.url_hash = feed_source_preferences.feed_source_id
-    WHERE feed_source.url_hash = feed_item.feed_source_id
-    AND (:isHidden IS NULL OR COALESCE(feed_source_preferences.is_hidden, 0) = :isHidden)
-)
-AND EXISTS (SELECT 1 FROM feed_item WHERE url_hash = :targetItemId)
-AND (
-    (
-        (SELECT pub_date FROM feed_item WHERE url_hash = :targetItemId) IS NULL
-        AND pub_date IS NULL
-        AND url_hash < :targetItemId
-    )
-    OR (
-        (SELECT pub_date FROM feed_item WHERE url_hash = :targetItemId) IS NOT NULL
-        AND (
-            pub_date IS NULL
-            OR pub_date < (SELECT pub_date FROM feed_item WHERE url_hash = :targetItemId)
-            OR (
-                pub_date = (SELECT pub_date FROM feed_item WHERE url_hash = :targetItemId)
-                AND url_hash < :targetItemId
-            )
-        )
-    )
-)
-AND (:feedSourceId IS NULL OR feed_source_id = :feedSourceId)
-AND (:feedSourceCategoryId IS NULL OR feed_source_id IN (
-    SELECT url_hash FROM feed_source WHERE category_id = :feedSourceCategoryId
-))
-AND (:isUncategorized IS NULL OR (:isUncategorized = 1 AND feed_source_id IN (
-    SELECT url_hash FROM feed_source WHERE category_id IS NULL
-)));
-
-markAllNewerAsRead:
-UPDATE feed_item
-SET is_read = 1, notification_sent = 1
-WHERE is_read = 0
-AND (:isRead IS NULL OR is_read = :isRead)
-AND (:isBookmarked IS NULL OR is_bookmarked = :isBookmarked)
-AND is_blocked = 0
-AND EXISTS (
-    SELECT 1 FROM feed_source
-    LEFT JOIN feed_source_preferences
-    ON feed_source.url_hash = feed_source_preferences.feed_source_id
-    WHERE feed_source.url_hash = feed_item.feed_source_id
-    AND (:isHidden IS NULL OR COALESCE(feed_source_preferences.is_hidden, 0) = :isHidden)
-)
-AND EXISTS (SELECT 1 FROM feed_item WHERE url_hash = :targetItemId)
-AND (
-    (
-        (SELECT pub_date FROM feed_item WHERE url_hash = :targetItemId) IS NULL
-        AND (
-            pub_date IS NOT NULL
-            OR (pub_date IS NULL AND url_hash > :targetItemId)
-        )
-    )
-    OR (
-        (SELECT pub_date FROM feed_item WHERE url_hash = :targetItemId) IS NOT NULL
-        AND pub_date IS NOT NULL
-        AND (
-            pub_date > (SELECT pub_date FROM feed_item WHERE url_hash = :targetItemId)
-            OR (
-                pub_date = (SELECT pub_date FROM feed_item WHERE url_hash = :targetItemId)
-                AND url_hash > :targetItemId
-            )
-        )
-    )
-)
-AND (:feedSourceId IS NULL OR feed_source_id = :feedSourceId)
-AND (:feedSourceCategoryId IS NULL OR feed_source_id IN (
-    SELECT url_hash FROM feed_source WHERE category_id = :feedSourceCategoryId
-))
-AND (:isUncategorized IS NULL OR (:isUncategorized = 1 AND feed_source_id IN (
-    SELECT url_hash FROM feed_source WHERE category_id IS NULL
-)));
-
-markAllOlderAsRead:
-UPDATE feed_item
-SET is_read = 1, notification_sent = 1
-WHERE is_read = 0
-AND (:isRead IS NULL OR is_read = :isRead)
-AND (:isBookmarked IS NULL OR is_bookmarked = :isBookmarked)
-AND is_blocked = 0
-AND EXISTS (
-    SELECT 1 FROM feed_source
-    LEFT JOIN feed_source_preferences
-    ON feed_source.url_hash = feed_source_preferences.feed_source_id
-    WHERE feed_source.url_hash = feed_item.feed_source_id
-    AND (:isHidden IS NULL OR COALESCE(feed_source_preferences.is_hidden, 0) = :isHidden)
-)
-AND EXISTS (SELECT 1 FROM feed_item WHERE url_hash = :targetItemId)
-AND (
-    (
-        (SELECT pub_date FROM feed_item WHERE url_hash = :targetItemId) IS NULL
-        AND pub_date IS NULL
-        AND url_hash < :targetItemId
-    )
-    OR (
-        (SELECT pub_date FROM feed_item WHERE url_hash = :targetItemId) IS NOT NULL
-        AND (
-            pub_date IS NULL
-            OR pub_date < (SELECT pub_date FROM feed_item WHERE url_hash = :targetItemId)
-            OR (
-                pub_date = (SELECT pub_date FROM feed_item WHERE url_hash = :targetItemId)
-                AND url_hash < :targetItemId
-            )
-        )
-    )
-)
-AND (:feedSourceId IS NULL OR feed_source_id = :feedSourceId)
-AND (:feedSourceCategoryId IS NULL OR feed_source_id IN (
-    SELECT url_hash FROM feed_source WHERE category_id = :feedSourceCategoryId
-))
-AND (:isUncategorized IS NULL OR (:isUncategorized = 1 AND feed_source_id IN (
-    SELECT url_hash FROM feed_source WHERE category_id IS NULL
-)));
 
 getFeedUrl:
 SELECT feed_item.url_hash, feed_item.url, feed_item.title, feed_item.image_url, is_bookmarked, feed_source_preferences.article_open_mode AS feed_source_article_open_mode, feed_item.comments_url, feed_source.title AS feed_source_title, feed_source.website_url AS feed_source_website_url, feed_source.url AS feed_source_url FROM feed_item
