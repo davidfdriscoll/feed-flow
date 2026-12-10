@@ -69,6 +69,8 @@ internal class FeedStateRepository(
 
     private var lastFetchedPubDate: Long? = null
     private var lastFetchedUrlHash: String? = null
+    private var lastFetchedFeedTitle: String? = null
+    private var lastFetchedFeedId: String? = null
     private var hasMorePages: Boolean = true
     private var isLoadingMore: Boolean = false
 
@@ -81,6 +83,7 @@ internal class FeedStateRepository(
         return try {
             val feedOrder = feedAppearanceSettingsRepository.getFeedOrder()
             val feedFilter = currentFeedFilterMutableState.value
+            val groupByFeed = feedAppearanceSettingsRepository.isGroupedByFeed(feedFilter)
 
             val feeds = executeWithRetry {
                 databaseHelper.getFeedItems(
@@ -88,6 +91,7 @@ internal class FeedStateRepository(
                     pageSize = FEED_DB_PAGE_SIZE,
                     showReadItems = settingsRepository.getShowReadArticlesTimeline(),
                     sortOrder = feedOrder,
+                    groupByFeed = groupByFeed,
                 )
             }
             if (keepListIfAwayFromTop && isHoldingScrolledList()) {
@@ -95,7 +99,7 @@ internal class FeedStateRepository(
                 refreshPendingNewArticlesCount()
                 return true
             }
-            val newestPageIds = if (feedOrder == FeedOrder.NEWEST_FIRST) {
+            val newestPageIds = if (feedOrder == FeedOrder.NEWEST_FIRST && !groupByFeed) {
                 feeds.mapTo(hashSetOf()) { it.url_hash }
             } else {
                 getNewestPage(feedFilter).mapTo(hashSetOf()) { it.url_hash }
@@ -187,14 +191,18 @@ internal class FeedStateRepository(
         isLoadingMore = true
         try {
             val feedOrder = feedAppearanceSettingsRepository.getFeedOrder()
+            val feedFilter = currentFeedFilterMutableState.value
             val feeds = executeWithRetry {
                 databaseHelper.getFeedItems(
-                    feedFilter = currentFeedFilterMutableState.value,
+                    feedFilter = feedFilter,
                     pageSize = FEED_DB_PAGE_SIZE,
                     showReadItems = settingsRepository.getShowReadArticlesTimeline(),
                     sortOrder = feedOrder,
                     lastPubDate = lastFetchedPubDate,
                     lastUrlHash = lastFetchedUrlHash,
+                    groupByFeed = feedAppearanceSettingsRepository.isGroupedByFeed(feedFilter),
+                    lastFeedTitle = lastFetchedFeedTitle,
+                    lastFeedId = lastFetchedFeedId,
                 )
             }
             updateCursor(feeds)
@@ -224,6 +232,8 @@ internal class FeedStateRepository(
         val lastRow = fetchedRows.lastOrNull()
         lastFetchedPubDate = lastRow?.pub_date
         lastFetchedUrlHash = lastRow?.url_hash
+        lastFetchedFeedTitle = lastRow?.feed_source_title
+        lastFetchedFeedId = lastRow?.feed_source_id
     }
 
     suspend fun updateFeedFilter(feedFilter: FeedFilter) {

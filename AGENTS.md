@@ -318,7 +318,7 @@ When creating commits:
 
 ### Timeline pagination
 - The feed list pages with a keyset cursor on `(pub_date, url_hash)`, never `LIMIT`/`OFFSET`: the timeline filters on `is_read` while mark-as-read-on-scroll mutates it mid-scroll, so a positional offset skips articles (issue #1319). Read **`docs/PAGINATION.md`** before changing `selectFeeds` in `FeedItem.sq` or the cursor handling in `FeedStateRepository`.
-- The cursor predicate must mirror the query's `ORDER BY` exactly, including SQLite NULL placement for nullable `pub_date`; invalidate the cursor only after a query succeeds. "Mark above/below as read" uses `selectUnreadIdsAfterCursor`, a copy of the same filters and cursor run from the target (above in the opposite sort order): change both queries together and keep the two orders exact reverses.
+- The cursor predicate must mirror the query's `ORDER BY` exactly, including SQLite NULL placement for nullable `pub_date`; invalidate the cursor only after a query succeeds. "Mark above/below as read" uses `selectUnreadIdsAfterCursor`, a copy of the same filters and cursor run from the target (above in the opposite sort order): change both queries together and keep the two orders exact reverses. Grouping by feed is part of both queries (`:groupByFeed`).
 
 ### Internationalization
 - Translations come from Weblate (project `feedflow`). Weblate tracks `main` through its GitHub App and delivers translations as one pull request it keeps updated and auto-merges with rebase; there is no `localization` branch. Every component is linked to `app-strings`, which owns the repository settings.

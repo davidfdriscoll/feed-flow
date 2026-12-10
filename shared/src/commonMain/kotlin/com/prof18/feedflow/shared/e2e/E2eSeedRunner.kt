@@ -8,6 +8,7 @@ import com.prof18.feedflow.core.model.AutoDeletePeriod
 import com.prof18.feedflow.core.model.BackgroundSyncRestrictions
 import com.prof18.feedflow.core.model.DescriptionLineLimit
 import com.prof18.feedflow.core.model.FeedFilter
+import com.prof18.feedflow.core.model.FeedGrouping
 import com.prof18.feedflow.core.model.FeedItem
 import com.prof18.feedflow.core.model.FeedItemId
 import com.prof18.feedflow.core.model.FeedLayout
@@ -180,6 +181,7 @@ class E2eSeedRunner internal constructor(
         feedAppearanceSettingsRepository.setSwipeAction(SwipeDirection.LEFT, SwipeActionType.NONE)
         feedAppearanceSettingsRepository.setSwipeAction(SwipeDirection.RIGHT, SwipeActionType.NONE)
         feedAppearanceSettingsRepository.setFeedLayout(FeedLayout.LIST)
+        feedAppearanceSettingsRepository.setFeedGrouping(FeedGrouping.NONE)
         feedAppearanceSettingsRepository.setHideUnreadDot(false)
         feedAppearanceSettingsRepository.setHideUnreadCount(false)
         feedAppearanceSettingsRepository.setHideFeedSource(false)

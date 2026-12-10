@@ -2,6 +2,8 @@ package com.prof18.feedflow.shared.data
 
 import com.prof18.feedflow.core.model.DateFormat
 import com.prof18.feedflow.core.model.DescriptionLineLimit
+import com.prof18.feedflow.core.model.FeedFilter
+import com.prof18.feedflow.core.model.FeedGrouping
 import com.prof18.feedflow.core.model.FeedLayout
 import com.prof18.feedflow.core.model.FeedOrder
 import com.prof18.feedflow.core.model.SwipeActionType
@@ -47,6 +49,9 @@ class FeedAppearanceSettingsRepository(
 
     private val feedOrderMutableFlow = MutableStateFlow(getFeedOrder())
     val feedOrder: StateFlow<FeedOrder> = feedOrderMutableFlow.asStateFlow()
+
+    private val feedGroupingMutableFlow = MutableStateFlow(getFeedGrouping())
+    val feedGrouping: StateFlow<FeedGrouping> = feedGroupingMutableFlow.asStateFlow()
 
     fun getHideUnreadDot(): Boolean =
         settings.getBoolean(FeedAppearanceSettingsFields.HIDE_UNREAD_DOT.name, false)
@@ -174,6 +179,20 @@ class FeedAppearanceSettingsRepository(
         feedOrderMutableFlow.update { order }
     }
 
+    // Groups the timeline by feed (alphabetical), keeping the date order inside each group.
+    fun getFeedGrouping(): FeedGrouping =
+        settings.getString(FeedAppearanceSettingsFields.FEED_GROUPING.name, FeedGrouping.NONE.name)
+            .let { name -> FeedGrouping.entries.firstOrNull { it.name == name } ?: FeedGrouping.NONE }
+
+    // A single feed's list is one group already, so it pages like the ungrouped list.
+    fun isGroupedByFeed(feedFilter: FeedFilter): Boolean =
+        getFeedGrouping() == FeedGrouping.FEED && feedFilter !is FeedFilter.Source
+
+    fun setFeedGrouping(grouping: FeedGrouping) {
+        settings[FeedAppearanceSettingsFields.FEED_GROUPING.name] = grouping.name
+        feedGroupingMutableFlow.update { grouping }
+    }
+
     fun getFeedLayout(): FeedLayout {
         val storedLayout = settings.getString(FeedAppearanceSettingsFields.FEED_LAYOUT.name, FeedLayout.LIST.name)
         if (storedLayout == FeedLayout.GRID.name) {
@@ -221,6 +240,7 @@ private fun FeedLayout.normalizeForFeedListSetting(): FeedLayout =
 
 private enum class FeedAppearanceSettingsFields {
     FEED_ORDER,
+    FEED_GROUPING,
     REMOVE_TITLE_FROM_DESCRIPTION,
     HIDE_DESCRIPTION,
     FEED_LIST_FONT_SCALE_FACTOR,

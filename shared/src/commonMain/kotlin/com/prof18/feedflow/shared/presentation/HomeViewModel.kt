@@ -11,6 +11,7 @@ import com.prof18.feedflow.core.model.DrawerItem.DrawerCategory
 import com.prof18.feedflow.core.model.DrawerItem.DrawerFeedSource
 import com.prof18.feedflow.core.model.FeedFilter
 import com.prof18.feedflow.core.model.FeedFontSizes
+import com.prof18.feedflow.core.model.FeedGrouping
 import com.prof18.feedflow.core.model.FeedItem
 import com.prof18.feedflow.core.model.FeedItemDisplaySettings
 import com.prof18.feedflow.core.model.FeedItemId
@@ -148,13 +149,15 @@ class HomeViewModel internal constructor(
     val viewMenuState: StateFlow<HomeViewMenuState> = combine(
         feedAppearanceSettingsRepository.feedOrder,
         settingsRepository.showReadArticlesTimelineFlow,
-    ) { order, showRead -> HomeViewMenuState(order, showRead) }
+        feedAppearanceSettingsRepository.feedGrouping,
+    ) { order, showRead, grouping -> HomeViewMenuState(order, showRead, grouping) }
         .stateIn(
             viewModelScope,
             SharingStarted.Eagerly,
             HomeViewMenuState(
                 feedOrder = feedAppearanceSettingsRepository.getFeedOrder(),
                 showReadArticlesTimeline = settingsRepository.getShowReadArticlesTimeline(),
+                feedGrouping = feedAppearanceSettingsRepository.getFeedGrouping(),
             ),
         )
 
@@ -698,6 +701,13 @@ class HomeViewModel internal constructor(
     fun updateFeedOrder(order: com.prof18.feedflow.core.model.FeedOrder) {
         launchAfterFlushingScrollReadState {
             feedAppearanceSettingsRepository.setFeedOrder(order)
+            feedStateRepository.getFeeds()
+        }
+    }
+
+    fun updateFeedGrouping(grouping: FeedGrouping) {
+        launchAfterFlushingScrollReadState {
+            feedAppearanceSettingsRepository.setFeedGrouping(grouping)
             feedStateRepository.getFeeds()
         }
     }
