@@ -49,7 +49,9 @@ WHERE url_hash = :urlHash;
 
 -- The cursor values of one article, so "mark above/below as read" can page from it like the list does.
 selectFeedItemCursor:
-SELECT pub_date FROM feed_item WHERE url_hash = :urlHash;
+SELECT feed_item.pub_date, feed_source.title AS feed_source_title, feed_source.url_hash AS feed_source_id
+FROM feed_item INNER JOIN feed_source ON feed_item.feed_source_id = feed_source.url_hash
+WHERE feed_item.url_hash = :urlHash;
 
 countUnreadFeeds:
 SELECT COUNT(*) FROM feed_item
@@ -90,8 +92,12 @@ AND is_blocked = 0
 -- Must mirror the ORDER BY below. See docs/PAGINATION.md.
 AND (
     :lastUrlHash IS NULL
+    -- Grouped by feed (:groupByFeed = 1): every row of a later feed comes after the cursor, and the
+    -- date branches below only apply inside the cursor's own feed.
+    OR (:groupByFeed = 1 AND (lower(feed_source.title), feed_source.url_hash) > (lower(:lastFeedTitle), :lastFeedId))
     OR (
         :sortOrder = 'DESC'
+        AND (:groupByFeed = 0 OR (lower(feed_source.title) = lower(:lastFeedTitle) AND feed_source.url_hash = :lastFeedId))
         AND (
             (
                 :lastPubDate IS NOT NULL
@@ -110,6 +116,7 @@ AND (
     )
     OR (
         :sortOrder = 'ASC'
+        AND (:groupByFeed = 0 OR (lower(feed_source.title) = lower(:lastFeedTitle) AND feed_source.url_hash = :lastFeedId))
         AND (
             (
                 :lastPubDate IS NOT NULL
@@ -130,6 +137,8 @@ AND (
     )
 )
 ORDER BY
+    CASE WHEN :groupByFeed = 1 THEN lower(feed_source.title) END,
+    CASE WHEN :groupByFeed = 1 THEN feed_source.url_hash END,
     CASE WHEN :sortOrder = 'ASC' THEN pub_date END ASC,
     CASE WHEN :sortOrder = 'ASC' THEN feed_item.url_hash END ASC,
     CASE WHEN :sortOrder = 'DESC' THEN pub_date END DESC,
@@ -159,8 +168,12 @@ AND (:isHidden IS NULL OR COALESCE(feed_source_preferences.is_hidden, 0) = :isHi
 AND is_blocked = 0
 AND (
     :lastUrlHash IS NULL
+    -- Grouped by feed: 1 feeds A to Z as in selectFeeds, -1 Z to A for "mark above".
+    OR (:groupByFeed = 1 AND (lower(feed_source.title), feed_source.url_hash) > (lower(:lastFeedTitle), :lastFeedId))
+    OR (:groupByFeed = -1 AND (lower(feed_source.title), feed_source.url_hash) < (lower(:lastFeedTitle), :lastFeedId))
     OR (
         :sortOrder = 'DESC'
+        AND (:groupByFeed = 0 OR (lower(feed_source.title) = lower(:lastFeedTitle) AND feed_source.url_hash = :lastFeedId))
         AND (
             (
                 :lastPubDate IS NOT NULL
@@ -179,6 +192,7 @@ AND (
     )
     OR (
         :sortOrder = 'ASC'
+        AND (:groupByFeed = 0 OR (lower(feed_source.title) = lower(:lastFeedTitle) AND feed_source.url_hash = :lastFeedId))
         AND (
             (
                 :lastPubDate IS NOT NULL

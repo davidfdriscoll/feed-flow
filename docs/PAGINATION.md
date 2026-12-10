@@ -42,6 +42,15 @@ is dated:
 | ASC | dated | only later dated rows (undated already passed at the head) |
 | ASC | undated | remaining undated rows, **plus all dated** |
 
+## Grouped by feed
+
+With **Group by → Feed** (`:groupByFeed = 1`), `selectFeeds` sorts by `(lower(feed title), feed id)`
+before the date, and the cursor also carries the last row's feed title and id. Inside the cursor
+block, one line lets every row of a later feed through, and one guard on each date branch limits it
+to the cursor's own feed. `selectUnreadIdsAfterCursor` has the same lines, plus one for the
+reversed feed order "mark above" needs (`:groupByFeed = -1`). A single feed's list is one feed
+already, so it isn't grouped.
+
 ## Mark above/below uses the same cursor
 
 "Mark all above / below as read" uses `selectUnreadIdsAfterCursor`: `selectFeeds`' filters and

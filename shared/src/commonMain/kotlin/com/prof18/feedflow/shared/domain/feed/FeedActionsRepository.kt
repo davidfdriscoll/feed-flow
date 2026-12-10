@@ -155,6 +155,7 @@ internal class FeedActionsRepository(
                 feedFilter = currentFilter,
                 sortOrder = feedAppearanceSettingsRepository.getFeedOrder(),
                 above = true,
+                groupByFeed = feedAppearanceSettingsRepository.isGroupedByFeed(currentFilter),
             )
             updateReadStatus(itemIds.map { FeedItemId(it) }, isRead = true)
             // Update the in-memory state without reloading everything
@@ -170,6 +171,7 @@ internal class FeedActionsRepository(
                 feedFilter = currentFilter,
                 sortOrder = feedAppearanceSettingsRepository.getFeedOrder(),
                 above = false,
+                groupByFeed = feedAppearanceSettingsRepository.isGroupedByFeed(currentFilter),
             )
             updateReadStatus(itemIds.map { FeedItemId(it) }, isRead = true)
             // Update the in-memory state without reloading everything

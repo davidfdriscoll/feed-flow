@@ -190,6 +190,9 @@ class DatabaseHelper(
         sortOrder: FeedOrder,
         lastPubDate: Long? = null,
         lastUrlHash: String? = null,
+        groupByFeed: Boolean = false,
+        lastFeedTitle: String? = null,
+        lastFeedId: String? = null,
     ): List<SelectFeeds> = withContext(backgroundDispatcher) {
         dbRef.feedItemQueries
             .selectFeeds(
@@ -202,6 +205,9 @@ class DatabaseHelper(
                 isHidden = feedFilter.getIsHiddenFromTimelineFlag(),
                 lastUrlHash = lastUrlHash,
                 lastPubDate = lastPubDate,
+                groupByFeed = if (groupByFeed) 1L else 0L,
+                lastFeedTitle = lastFeedTitle,
+                lastFeedId = lastFeedId.orEmpty(),
                 pageSize = pageSize,
             )
             .executeAsList()
@@ -222,6 +228,9 @@ class DatabaseHelper(
                 isHidden = if (filter is WidgetContentFilter.Timeline) 0 else null,
                 lastUrlHash = null,
                 lastPubDate = null,
+                groupByFeed = 0,
+                lastFeedTitle = null,
+                lastFeedId = "",
                 pageSize = pageSize,
             )
             .asFlow()
@@ -687,6 +696,7 @@ class DatabaseHelper(
         feedFilter: FeedFilter,
         sortOrder: FeedOrder,
         above: Boolean,
+        groupByFeed: Boolean = false,
     ): List<String> = withContext(backgroundDispatcher) {
         // The Read list holds no unread items.
         if (feedFilter is FeedFilter.Read) return@withContext emptyList()
@@ -707,6 +717,13 @@ class DatabaseHelper(
             isHidden = feedFilter.getIsHiddenFromTimelineFlag(),
             lastUrlHash = targetItemId,
             lastPubDate = target.pub_date,
+            groupByFeed = when {
+                !groupByFeed -> 0L
+                above -> -1L
+                else -> 1L
+            },
+            lastFeedTitle = target.feed_source_title,
+            lastFeedId = target.feed_source_id,
         ).executeAsList()
     }
 
